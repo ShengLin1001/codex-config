@@ -141,3 +141,8 @@ React 控件要用原生 setter 赋值再派发 `input` 事件；改前先把原
 - **WebP 动图会被压成单帧静态图，GIF 原样保存**（上传后 `curl` 比对大小或 md5）。动图转 GIF：720 宽、10 fps、`palettegen`，11 秒约 7 MB。
 - UBB：`[line]` 出分割线（`[hr]`、`[list]` 不支持）；`[size=3/4/5]`、`[color=]`、`[quote]`、`[align=center]`、`[md]` 可用；换行原样保留。
 - 帖子里的图片不在普通 DOM 里，`querySelectorAll('img')` 查不到，核对看截图或直接 `curl` 文件。
+
+**2026-11-17** 发新帖页 `https://www.cc98.org/editor/postTopic/<boardId>`（电脑医院 226）。站务组 2026-04 公告：用 AI 生成低质或虚假内容
+锁全站 365 天以上，所以 AI 起草的帖子只填表、不提交，交用户改完自己点「发帖」。两层标签是自绘下拉：
+先 `.tagBoxSelect` 的 `.click()`、再点 `.tagBoxSub li`（如「软件使用」），第二层同理用 `.tagBoxSelect1` / `.tagBoxSub1 li`（「求助」）；
+标题框 `input[placeholder="请输入新主题的标题"]`，正文同编辑页的 `textarea`，都用原生 setter 赋值。
