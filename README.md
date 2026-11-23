@@ -14,6 +14,7 @@
 - `skills-using/project/*/explicit/`：只通过 `$skill-name` 显式调用的项目级 skills。
 - `skills-using/project/*/implicit/`：可按任务语义自动匹配的项目级 skills。
 - `claude/agents/`：Claude Code 用户级 subagent 的上游；安装副本在 `~/.claude/agents/`，先改这里再手动复制过去（`pei_ai_univ_reinstall` 不管这个目录）。
+- `agy/`：Antigravity CLI (`agy`) 侧的适配资产，含 `agents/`（自定义 subagent）、`hooks/require_skill_agy.py`（复用 `claude/hooks/gate.json` 的 PreToolUse skill 门）、`statusline/agy_statusline.py`（350k 上下文预警状态栏）。全局指令 `~/.gemini/GEMINI.md` 指向 `codex/AGENTS_<device>.md`。
 - `scripts/copy-codex-files.sh`：将 `~/.codex` 中的 `config.toml` 复制到本仓库的 `codex/` 目录。
 - `scripts/restore-codex-files.sh`：从本仓库将 Codex 配置恢复到 `~/.codex`。
 - `scripts/pei_ai_univ_reinstall`：从本仓库的 `skills-using/` 安装 skills。`-root` 装 `skills-using/root/`，`-project <域>...` 装 `skills-using/project/<域>/`，`-global` 装成用户级（不给则装进当前项目），`-clean` 先清空，`-list` 只列不装。
