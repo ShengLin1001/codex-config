@@ -4,6 +4,10 @@ description: "Use ONLY when the caller wants an independent, adversarial review 
 subagent: true
 mainAgent: false
 model: inherit
+tools:
+  - read_file
+  - run_command
+  - search_web
 ---
 
 # 独立审阅者

@@ -6,13 +6,16 @@
 
 设计取舍
 --------
-* 判"已加载"认 transcript 里实际读取过 `<skill>/SKILL.md`（兼容正/反斜杠及 JSON 双反斜杠
-  转义），不 grep 裸 skill 名：启动提示词里的 <skills> 清单含全部 skill 名，grep 名字会假阳性。
+* 判"已加载"只逐行解析轻量 `transcript.jsonl` 中 `type == "PLANNER_RESPONSE"` 的
+  `read_file`/`view_file` 调用入参 `args.Path`（脱去 agy 二次 JSON 引号转义后归一化匹配
+  `(?:^|/)<skill>/SKILL.md$`），不全文 grep 也不扫 `transcript_full.jsonl`：
+  既彻底避免读源码/改 SKILL.md 假阳性绕过，也避免大文件拖慢导致 10s 超时。
+* `windows-mcp` 仅对实际改变桌面的接管类工具生效，放行只读/命令行类工具（PowerShell、
+  ControlStatus、Screenshot、Process 等），与 p-windows-desktop 规则一致。
 * 每个 skill 每会话（conversationId）最多拦一次（two-try），防止模型不配合时死循环。
-* 放行时不输出任何内容直接 exit 0（同 fuyu-agent-approval.ps1）：既不覆盖用户
-  settings.json 里的 `permissions.deny`/`ask`，也避免输出 `{}` 因缺 `decision` 被
-  agy 当作默认 deny；仅拦截时输出 `{"decision": "deny", "reason": "..."}`。
-* 表坏了或入参非法一律 fail-open 放行，避免把整个会话锁死。
+* 放行时不输出任何内容直接 exit 0（同 fuyu-agent-approval.ps1）；仅拦截时输出
+  `{"decision": "deny", "reason": "..."}`。
+* 全入口 fail-open：stdin 编码、JSON 格式或意外字段类型异常一律放行，避免锁死会话。
 
 Functions:
     get_gate_table          -- 读取 gate.json 中的指定规则表
@@ -21,8 +24,9 @@ Functions:
     get_required_skill      -- 路径命中的 skill 列表
     get_command_gated_skill -- shell 命令命中的 skill 列表
     get_tool_gated_skill    -- MCP 工具名命中的 skill 列表
-    get_loaded_skill        -- 从 transcript 判定本会话已读取 SKILL.md 的 skill 集合
-    get_installed_skill     -- 只保留本机已安装的 skill
+    unwrap_quoted_path      -- 解包 agy transcript.jsonl 中被二次 JSON 引号转义的 Path
+    get_loaded_skill        -- 从 transcript.jsonl 精确判定本会话已读取 SKILL.md 的 skill 集合
+    get_installed_skill     -- 只保留本机 agy 实际安装的 skill
     check_tool_call         -- 汇总单次 PreToolUse 判定结果（供 main 与单测复用）
 """
 
@@ -33,7 +37,8 @@ import re
 import sys
 from pathlib import Path
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="\n")
 
 PATH_SELF = Path(__file__).resolve()
 PATH_GATE = PATH_SELF.parent / "gate.json"
@@ -41,6 +46,23 @@ PATH_GATE = PATH_SELF.parent / "gate.json"
 LWRITE_TOOL = ["write_file", "edit_file"]
 LSHELL_TOOL = ["run_command"]
 LMCP_TOOL = ["call_mcp_tool"]
+LREAD_TOOL = ["read_file", "view_file"]
+
+# windows-mcp 中不需要接管桌面、不应误触发 p-windows-desktop 的只读/非 GUI 工具。
+SWINDOWS_MCP_EXEMPT = {
+    "ControlStatus",
+    "DisplayInventory",
+    "PowerShell",
+    "FileSystem",
+    "Screenshot",
+    "Process",
+    "Registry",
+    "Clipboard",
+    "Wait",
+    "WaitFor",
+    "Scrape",
+    "Notification",
+}
 
 # 仅提取 shell 真正往文件写的重定向 / tee / sed -i 目标，避免 grep ... 2>/dev/null 误判。
 RE_SHELL_TARGET = re.compile(
@@ -62,7 +84,9 @@ def get_gate_table(path_gate, key):
 def get_write_target(dict_call):
     """从 agy toolCall 中提取写入目标路径列表。"""
     tool_name = str(dict_call.get("name") or "")
-    dict_args = dict_call.get("args") or {}
+    dict_args = dict_call.get("args")
+    if not isinstance(dict_args, dict):
+        return []
 
     if tool_name in LWRITE_TOOL:
         target = dict_args.get("Path") or dict_args.get("path") or ""
@@ -102,7 +126,9 @@ def get_command_gated_skill(dict_call, dict_cmd_gate):
     """shell 命令本身命中规则时要求的 skill。"""
     if str(dict_call.get("name") or "") not in LSHELL_TOOL:
         return []
-    dict_args = dict_call.get("args") or {}
+    dict_args = dict_call.get("args")
+    if not isinstance(dict_args, dict):
+        return []
     command = " ".join(str(dict_args.get("CommandLine") or dict_args.get("command") or "").split())
     return [
         skill
@@ -115,9 +141,13 @@ def get_tool_gated_skill(dict_call, dict_tool_gate):
     """MCP 工具调用命中的 skill：把 call_mcp_tool(ServerName, ToolName) 拼回 mcp__<srv>__<tool> 复用 gate.json。"""
     tool_name = str(dict_call.get("name") or "")
     if tool_name in LMCP_TOOL:
-        dict_args = dict_call.get("args") or {}
+        dict_args = dict_call.get("args")
+        if not isinstance(dict_args, dict):
+            return []
         server = str(dict_args.get("ServerName") or "")
         mcp_tool = str(dict_args.get("ToolName") or "")
+        if server == "windows-mcp" and mcp_tool in SWINDOWS_MCP_EXEMPT:
+            return []
         full_name = f"mcp__{server}__{mcp_tool}" if server else mcp_tool
     else:
         full_name = tool_name
@@ -128,59 +158,99 @@ def get_tool_gated_skill(dict_call, dict_tool_gate):
     ]
 
 
+def unwrap_quoted_path(raw_val):
+    """解包 agy transcript.jsonl 中可能被二次 JSON 引号转义的 Path 字符串。"""
+    text = str(raw_val or "").strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        try:
+            decoded = json.loads(text)
+            if isinstance(decoded, str):
+                text = decoded
+        except ValueError:
+            text = text[1:-1]
+    return text.replace("\\", "/")
+
+
 def get_loaded_skill(path_transcript, lcandidate):
-    """从 agy transcript 里识别本会话已经读取过 SKILL.md 的 skill 集合。"""
-    if not path_transcript or not path_transcript.is_file():
+    """逐行解析 transcript.jsonl，仅采信真实 read_file/view_file 读取的 SKILL.md 或显式 /<skill> 触发。"""
+    if not path_transcript or not path_transcript.is_file() or not lcandidate:
         return set()
-    # compact transcript 可能截断字段，必要时一并读同目录的 transcript_full.jsonl。
-    lpath_log = [path_transcript]
-    path_full = path_transcript.parent / "transcript_full.jsonl"
-    if path_full.is_file() and path_full != path_transcript:
-        lpath_log.append(path_full)
 
-    text_norm = ""
-    for path_log in lpath_log:
-        raw = path_log.read_text(encoding="utf-8", errors="replace")
-        # JSON 字符串里的 Windows 反斜杠可能是 \\ 或 \\\\，统一归一化为 / 后精确匹配。
-        text_norm += raw.replace("\\\\", "/").replace("\\", "/") + "\n"
-
+    scandidate = set(lcandidate)
     sloaded = set()
-    for skill in lcandidate:
-        # 必须带 read_file 读取到具体 SKILL.md，且排除系统提示词 <skills> 列表里的路径声明：
-        # agy transcript 中 read_file 入参通常出现 "Path": ".../<skill>/SKILL.md"。
-        pat = re.compile(
-            r'"Path"\s*:\s*"[^"]*/' + re.escape(skill) + r'/SKILL\.md"',
-            re.IGNORECASE,
-        )
-        if pat.search(text_norm):
-            sloaded.add(skill)
+
+    try:
+        with path_transcript.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if "SKILL.md" not in line and '"USER_INPUT"' not in line:
+                    continue
+                try:
+                    dict_rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(dict_rec, dict):
+                    continue
+
+                rec_type = dict_rec.get("type")
+                if rec_type == "PLANNER_RESPONSE":
+                    lcall = dict_rec.get("tool_calls") or []
+                    for dict_tc in lcall:
+                        if not isinstance(dict_tc, dict):
+                            continue
+                        if dict_tc.get("name") not in LREAD_TOOL:
+                            continue
+                        dict_args = dict_tc.get("args")
+                        if not isinstance(dict_args, dict):
+                            continue
+                        norm_path = unwrap_quoted_path(dict_args.get("Path") or dict_args.get("path"))
+                        if not norm_path:
+                            continue
+                        low_path = norm_path.lower()
+                        for skill in scandidate - sloaded:
+                            suffix = f"/{skill.lower()}/skill.md"
+                            if low_path.endswith(suffix) or low_path == f"{skill.lower()}/skill.md":
+                                sloaded.add(skill)
+                elif rec_type == "USER_INPUT":
+                    content = str(dict_rec.get("content") or "")
+                    for skill in scandidate - sloaded:
+                        if re.search(rf"(?:^|\s)/{re.escape(skill)}(?:\s|$)", content):
+                            sloaded.add(skill)
+
+                if sloaded == scandidate:
+                    break
+    except OSError:
+        return sloaded
+
     return sloaded
 
 
-def get_installed_skill(lskill, dict_payload):
+def get_installed_skill(lskill, dict_payload, lpath_skill_root=None):
     """只留本机 agy 实际安装并可加载的 skill（zcm6 无 windows-only skills，避免白拦）。"""
-    try:
-        path_home = Path.home()
-    except RuntimeError:
-        return lskill
-    path_cwd = Path(dict_payload.get("cwd") or ".")
-    lpath_root = [
-        path_home / ".gemini" / "config" / "skills",
-        path_home / ".gemini" / "antigravity-cli" / "skills",
-        path_home / ".gemini" / "skills",
-        path_cwd / ".agents" / "skills",
-    ]
+    if lpath_skill_root is None:
+        try:
+            path_home = Path.home()
+        except RuntimeError:
+            return lskill
+        path_cwd = Path(dict_payload.get("cwd") or ".")
+        lpath_skill_root = [
+            path_home / ".gemini" / "config" / "skills",
+            path_home / ".gemini" / "antigravity-cli" / "skills",
+            path_home / ".gemini" / "skills",
+            path_cwd / ".agents" / "skills",
+        ]
     return [
         skill
         for skill in lskill
-        if any((path_root / skill / "SKILL.md").is_file() for path_root in lpath_root)
+        if any((path_root / skill / "SKILL.md").is_file() for path_root in lpath_skill_root)
     ]
 
 
-def check_tool_call(dict_payload, path_gate=PATH_GATE, path_marker_dir=None):
-    """评估单次 PreToolUse 事件，返回应写到 stdout 的 JSON dict。"""
-    dict_call = dict_payload.get("toolCall") or {}
-    if not dict_call:
+def check_tool_call(dict_payload, path_gate=PATH_GATE, path_marker_dir=None, lpath_skill_root=None):
+    """评估单次 PreToolUse 事件，返回应写到 stdout 的 JSON dict（空 dict 表示放行）。"""
+    if not isinstance(dict_payload, dict):
+        return {}
+    dict_call = dict_payload.get("toolCall")
+    if not isinstance(dict_call, dict) or not dict_call:
         return {}
 
     lrequired = []
@@ -195,13 +265,14 @@ def check_tool_call(dict_payload, path_gate=PATH_GATE, path_marker_dir=None):
 
     lcmd_skill = get_command_gated_skill(dict_call, get_gate_table(path_gate, "command_gates"))
     if lcmd_skill:
-        cmd_preview = str((dict_call.get("args") or {}).get("CommandLine") or "")[:40]
+        dict_args = dict_call.get("args") if isinstance(dict_call.get("args"), dict) else {}
+        cmd_preview = str(dict_args.get("CommandLine") or "")[:40]
         lhit.append(f"跑 {cmd_preview}")
         lrequired += [s for s in lcmd_skill if s not in lrequired]
 
     ltool_skill = get_tool_gated_skill(dict_call, get_gate_table(path_gate, "tool_gates"))
     if ltool_skill:
-        dict_args = dict_call.get("args") or {}
+        dict_args = dict_call.get("args") if isinstance(dict_call.get("args"), dict) else {}
         srv = dict_args.get("ServerName") or dict_call.get("name")
         lhit.append(f"调 {srv}")
         lrequired += [s for s in ltool_skill if s not in lrequired]
@@ -209,9 +280,13 @@ def check_tool_call(dict_payload, path_gate=PATH_GATE, path_marker_dir=None):
     if not lrequired:
         return {}
 
-    path_transcript = Path(dict_payload.get("transcriptPath") or "")
+    path_transcript = Path(str(dict_payload.get("transcriptPath") or ""))
     sloaded = get_loaded_skill(path_transcript, lrequired)
-    lmissing = get_installed_skill([s for s in lrequired if s not in sloaded], dict_payload)
+    lmissing = get_installed_skill(
+        [s for s in lrequired if s not in sloaded],
+        dict_payload,
+        lpath_skill_root=lpath_skill_root,
+    )
     if not lmissing:
         return {}
 
@@ -244,10 +319,10 @@ def check_tool_call(dict_payload, path_gate=PATH_GATE, path_marker_dir=None):
 if __name__ == "__main__":
     try:
         dict_payload = json.load(sys.stdin)
-    except (ValueError, OSError):
+        dict_out = check_tool_call(dict_payload)
+        if dict_out:
+            sys.stdout.write(json.dumps(dict_out, ensure_ascii=False) + "\n")
+    except Exception:
+        # fail-open：任何意外异常一律放行，绝不锁死用户会话
         sys.exit(0)
-
-    dict_out = check_tool_call(dict_payload)
-    if dict_out:
-        print(json.dumps(dict_out, ensure_ascii=False))
 ### to here

@@ -4,6 +4,10 @@ description: "Use ONLY when the caller asks for a simulated reading of a group-m
 subagent: true
 mainAgent: false
 model: inherit
+tools:
+  - read_file
+  - run_command
+  - search_web
 ---
 
 # 实验方向导师视角（模拟）
