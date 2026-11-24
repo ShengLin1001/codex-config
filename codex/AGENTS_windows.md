@@ -36,7 +36,7 @@ Windows 软件（安装包、便携 exe）装到 `D:\software\<AppName>\`，不�
 
 要给用户看的截图和图片，存到当前项目下的 `ai-guide/screenshots/`（文件名以 `<YYYYMMDD>-` 开头），不要只留在 scratchpad 或 Temp：那些路径很深，用户找不到。存好后用 `Start-Process <图片路径>` 在前台打开给用户看。只给自己核对用的中间截图不受此限。
 
-回复里要用户去读某个 Markdown 文件时（待审批的计划、讨论中写的报告、要用户核对的清单），写完用 `Start-Process 'D:\software\typora\Typora.exe' <文件路径>` 打开；只是存档备查的交付文档、执行记录和脚本不打开，在回复末尾列出路径即可。
+回复里要用户去读某个 Markdown 文件时（待审批的计划、讨论中写的报告、要用户核对的清单），写完用 WordCraft（`D:\software\ArtCraft\WordCraft\wordcraft.exe`）打开（优先经 `windows-mcp` 的 `App(mode="launch_executable")` 或 `powershell -NoProfile -File F:\BaiduSyncdisk\version20240608\main_code_space\pjvasp_package\ssh_utils\pei_ssh_univ_pc_detach.ps1 D:\software\ArtCraft\WordCraft\wordcraft.exe "<文件路径>"` 脱离进程组启动，避免子 shell 退出连带关窗）；只是存档备查的交付文档、执行记录和脚本不打开，在回复末尾列出路径即可。
 
 ## Skill 编写规范
 

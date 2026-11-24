@@ -22,7 +22,7 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 
 - 本机 OVITO 打开 zcm6 上的结构或轨迹，不下载：`pcovito <文件> [文件...]`。
 - 本机浏览器打开网址：`pcopen <url>`。
-- 本机 Typora 打开 zcm6 上的 Markdown 文件（自动传到本机 `D:/zcm6-inbox/` 后打开）：`pctypora <文件>`。
+- 本机 WordCraft 打开 zcm6 上的 Markdown 文件（自动传到本机 `D:/zcm6-inbox/` 后打开）：`pctypora <文件>`。
 - 传文件：`scp file pc:D:/zcm6-inbox/`（取回用 `scp pc:D:/zcm6-inbox/<name> .`）。
 - 本机启动其他 GUI 程序，要用 `pcovito` 里的 detach 写法（`powershell -NoProfile -File <pei_ssh_univ_pc_detach.ps1> <命令>`）：Windows sshd 会在 ssh 断开时杀掉会话里启动的所有进程。
 - 要在本机跑带 bash 函数的命令（如 `claude -p`），套一层 `"D:\Program Files\Git\usr\bin\bash.exe" -lc "..."`。
@@ -63,7 +63,7 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 
 默认使用 utf-8 编码。
 
-回复里要用户去读某个 Markdown 文件时（待审批的计划、讨论中写的报告、要用户核对的清单），写完用 `pctypora <文件路径>` 在用户 Windows 本机用 Typora 打开；只是存档备查的交付文档、执行记录和脚本不打开，在回复末尾列出路径即可。若 `ssh pc` 通道未起，退回在回复末尾列出路径。
+回复里要用户去读某个 Markdown 文件时（待审批的计划、讨论中写的报告、要用户核对的清单），写完用 `pctypora <文件路径>` 在用户 Windows 本机用 WordCraft 打开；只是存档备查的交付文档、执行记录和脚本不打开，在回复末尾列出路径即可。若 `ssh pc` 通道未起，退回在回复末尾列出路径。
 
 ## Skill 编写规范
 
