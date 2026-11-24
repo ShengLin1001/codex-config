@@ -1,6 +1,6 @@
 ---
 name: p-android-phone
-description: "ALWAYS invoke BEFORE operating PJ's Android spare phone — adb shell / input, mcp__mobile-mcp__* tools, or Mika tasks — including a one-off screenshot, app launch, or adb reconnect. Do NOT drive the phone without loading this skill first. 触发：备用机、在手机上查、手机 App 查价、拼多多/闲鱼/转转/1688/微信 App、adb 连手机、无线调试、无线 adb、手机掉线、mobile-mcp、Mika、让 AI 操作手机。"
+description: "ALWAYS invoke BEFORE operating PJ's Android spare phone — adb shell / input, mobile-mcp tools, or Mika tasks — including a one-off screenshot, app launch, or adb reconnect. Do NOT drive the phone without loading this skill first. 触发：备用机、在手机上查、手机 App 查价、拼多多/闲鱼/转转/1688/微信 App、adb 连手机、无线调试、无线 adb、手机掉线、mobile-mcp、Mika、让 AI 操作手机。"
 ---
 
 # 备用安卓机操作
@@ -23,12 +23,12 @@ description: "ALWAYS invoke BEFORE operating PJ's Android spare phone — adb sh
 
 | 工具 | 用于 | 识别方式 |
 |---|---|---|
-| mobile-mcp（默认） | Claude 自己逐步操作、读数据、核对 | uiautomator 元素树，截图可选 |
+| mobile-mcp（默认） | Agent 自己逐步操作、读数据、核对 | uiautomator 元素树，截图可选 |
 | Mika（手机 App） | 派出去慢慢做的长任务（约 10+ 分钟一个） | 无障碍元素树为主，模型是 App 里配的 sub2api `Qwen3.8-Flash` |
 
 不用：Open-AutoGLM（通用视觉模型输出格式对不上、复读、编造，只有智谱 `autoglm-phone` 才值得重测）；DSH Go（手机端 agent，电脑没有接口驱动它）。
 
-mobile-mcp 注册在用户级（`~/.claude.json`，所有项目可用），工具名为 `mcp__mobile-mcp__*`。重装用：
+mobile-mcp 注册在用户级 MCP 配置（Claude Code：`~/.claude.json`，agy：`~/.gemini/config/mcp_config.json`，所有项目可用，工具名 `mobile_*`）。Claude Code 重装用：
 
 ```bash
 claude mcp add-json -s user mobile-mcp '{"type":"stdio","command":"cmd","args":["/c","npx","-y","@mobilenext/mobile-mcp@1.0.17"],"env":{"ANDROID_HOME":"D:/software/android-sdk"}}'

@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 PATH_AGY_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PATH_AGY_ROOT))
 sys.path.insert(0, str(PATH_AGY_ROOT / "hooks"))
 sys.path.insert(0, str(PATH_AGY_ROOT / "statusline"))
 
@@ -90,7 +91,7 @@ def check_skill_gate():
         dict_r4 = rsg.check_tool_call(dict_p4, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
         assert dict_r4.get("decision") == "deny" and "p-git-commit" in dict_r4.get("reason", ""), dict_r4
 
-        # 5. windows-mcp 接管动作 Click -> deny；只读/命令行动作 PowerShell & ControlStatus -> 放行不误拦
+        # 5. windows-mcp 任何工具（Click 与只读的 PowerShell）首次都 deny，与 Claude 侧一致
         dict_p5_click = {
             "conversationId": "conv-4",
             "transcriptPath": str(path_tx),
@@ -107,7 +108,7 @@ def check_skill_gate():
             "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "windows-mcp", "ToolName": "PowerShell"}},
         }
         dict_r5_ps = rsg.check_tool_call(dict_p5_ps, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
-        assert dict_r5_ps == {}, f"windows-mcp PowerShell should not be blocked: {dict_r5_ps}"
+        assert dict_r5_ps.get("decision") == "deny" and "p-windows-desktop" in dict_r5_ps.get("reason", ""), dict_r5_ps
 
         # 6. 非法 args 类型 fail-open
         dict_bad = {"conversationId": "conv-6", "toolCall": {"name": "write_file", "args": "not-a-dict"}}
@@ -162,6 +163,32 @@ def check_cli_contracts():
     print(f"✅ CLI 契约与 statusLine 全部断言通过\n   正常态: {text_low}\n   预警态: {out_high}\n   累计态: {out_cum}")
 
 
+def check_skill_md_injection():
+    """验证 install_agy 的 disable-model-invocation 注入（保持换行符、幂等、不破坏无 frontmatter 文本）。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("install_agy_mod", PATH_AGY_ROOT / "install_agy.py")
+    # install_agy.py 顶层会执行 argparse，因此只抽取纯函数逻辑或通过子进程 dry_run 验证；
+    # 直接测试 generate_agy_skill_md 的源码函数体前先用正则/解析不触发顶层。
+    src = (PATH_AGY_ROOT / "install_agy.py").read_text(encoding="utf-8")
+    ns = {"KEY_DISABLE": "disable-model-invocation"}
+    start = src.index("def generate_agy_skill_md(")
+    end = src.index("\n\ndef copy_skill(", start)
+    exec(src[start:end], ns)
+    fn = ns["generate_agy_skill_md"]
+
+    sample_lf = "---\nname: p-tdd\ndescription: test\n---\n\nbody\n"
+    out_lf = fn(sample_lf)
+    assert "disable-model-invocation: true\n---" in out_lf and fn(out_lf) == out_lf, out_lf
+
+    sample_crlf = "---\r\nname: p-tdd\r\n---\r\nbody\r\n"
+    out_crlf = fn(sample_crlf)
+    assert "disable-model-invocation: true\r\n---" in out_crlf and fn(out_crlf) == out_crlf, out_crlf
+
+    assert fn("no frontmatter\n") == "no frontmatter\n"
+    print("✅ install_agy 显式 skill 开关注入断言通过")
+
+
 if __name__ == "__main__":
     check_skill_gate()
     check_cli_contracts()
+    check_skill_md_injection()

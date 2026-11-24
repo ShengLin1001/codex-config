@@ -10,8 +10,8 @@
   `read_file`/`view_file` 调用入参 `args.Path`（脱去 agy 二次 JSON 引号转义后归一化匹配
   `(?:^|/)<skill>/SKILL.md$`），不全文 grep 也不扫 `transcript_full.jsonl`：
   既彻底避免读源码/改 SKILL.md 假阳性绕过，也避免大文件拖慢导致 10s 超时。
-* `windows-mcp` 仅对实际改变桌面的接管类工具生效，放行只读/命令行类工具（PowerShell、
-  ControlStatus、Screenshot、Process 等），与 p-windows-desktop 规则一致。
+* `windows-mcp` 与 Claude 侧一致：任何工具调用都要求先加载 p-windows-desktop（不豁免只读工具），
+  宁可多拦一次也要把 skill 触发率拉满；每会话只拦一次，代价可控。
 * 每个 skill 每会话（conversationId）最多拦一次（two-try），防止模型不配合时死循环。
 * 放行时不输出任何内容直接 exit 0（同 fuyu-agent-approval.ps1）；仅拦截时输出
   `{"decision": "deny", "reason": "..."}`。
@@ -47,22 +47,6 @@ LWRITE_TOOL = ["write_file", "edit_file"]
 LSHELL_TOOL = ["run_command"]
 LMCP_TOOL = ["call_mcp_tool"]
 LREAD_TOOL = ["read_file", "view_file"]
-
-# windows-mcp 中不需要接管桌面、不应误触发 p-windows-desktop 的只读/非 GUI 工具。
-SWINDOWS_MCP_EXEMPT = {
-    "ControlStatus",
-    "DisplayInventory",
-    "PowerShell",
-    "FileSystem",
-    "Screenshot",
-    "Process",
-    "Registry",
-    "Clipboard",
-    "Wait",
-    "WaitFor",
-    "Scrape",
-    "Notification",
-}
 
 # 仅提取 shell 真正往文件写的重定向 / tee / sed -i 目标，避免 grep ... 2>/dev/null 误判。
 RE_SHELL_TARGET = re.compile(
@@ -146,8 +130,6 @@ def get_tool_gated_skill(dict_call, dict_tool_gate):
             return []
         server = str(dict_args.get("ServerName") or "")
         mcp_tool = str(dict_args.get("ToolName") or "")
-        if server == "windows-mcp" and mcp_tool in SWINDOWS_MCP_EXEMPT:
-            return []
         full_name = f"mcp__{server}__{mcp_tool}" if server else mcp_tool
     else:
         full_name = tool_name

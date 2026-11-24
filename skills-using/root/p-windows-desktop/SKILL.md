@@ -1,6 +1,6 @@
 ---
 name: p-windows-desktop
-description: "ALWAYS invoke BEFORE the first mcp__windows-mcp__* call that clicks, types, scrolls, presses keys, or launches or switches apps on PJ's Windows desktop, including a one-off click or a demo. Do NOT drive the desktop through windows-mcp without loading this skill first. Do NOT invoke when PowerShell, an API or p-edge-browser can do the job. 触发：操作桌面软件、点一下、在某个窗口里输入、打开或切换应用窗口、用 windows-mcp、演示 windows-mcp、接管电脑。"
+description: "ALWAYS invoke BEFORE the first windows-mcp call that clicks, types, scrolls, presses keys, or launches or switches apps on PJ's Windows desktop, including a one-off click or a demo. Do NOT drive the desktop through windows-mcp without loading this skill first. Do NOT invoke when PowerShell, an API or p-edge-browser can do the job. 触发：操作桌面软件、点一下、在某个窗口里输入、打开或切换应用窗口、用 windows-mcp、演示 windows-mcp、接管电脑。"
 ---
 
 # Windows 桌面操作（windows-mcp）

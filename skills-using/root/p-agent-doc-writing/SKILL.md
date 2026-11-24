@@ -29,11 +29,13 @@ description: "ALWAYS invoke BEFORE substantively writing or restructuring an age
 6. 检查名称、路径、交叉引用和调用策略。**仅显式调用**的 skill 只设一处：`agents/openai.yaml` 的
    `policy.allow_implicit_invocation: false`；project 下的 skill 还要放进 `<域>/explicit/`。
    - Codex 直接认这个开关。Claude Code 由 `pei_ai_univ_reinstall -hook` 读它，在 settings.json 写
-     `skillOverrides: user-invocable-only`——不加 `-hook` 重装，Claude Code 侧就不生效。
-   - **不要**在 SKILL.md 加 `disable-model-invocation: true`：与 skillOverrides 重复，
-     以后放开 openai.yaml 时它还会单方面锁住 Claude Code。只靠 `Use ONLY when …` 是软约束。
-   - 生效后 Claude Code 只能由用户输入 `/<name>` 调用，自然语言点名不会加载。正文 `## 触发条件`
-     写明 `/<name>`（Claude Code）和 `$<name>`（Codex）。
+     `skillOverrides: user-invocable-only`——不加 `-hook` 重装，Claude Code 侧就不生效。agy 由
+     `agy/install_agy.py` 同步 `~/.gemini/config/skills` 安装副本时读它，只往副本 `SKILL.md` 注入
+     `disable-model-invocation: true`（不改上游 `SKILL.md`）。
+   - **不要**在上游 `SKILL.md` 加 `disable-model-invocation: true`：与 `openai.yaml` 重复，
+     以后放开 `openai.yaml` 时它还会单方面锁住 Claude Code / agy。只靠 `Use ONLY when …` 是软约束。
+   - 生效后 Claude Code 和 agy 都只能由用户输入 `/<name>` 调用，自然语言点名不会加载。正文 `## 触发条件`
+     写明 `/<name>`（Claude Code / agy）和 `$<name>`（Codex）。
    - 被 hook（`gate.json`）强制要求加载、或被其他 skill 指名先加载的 skill 不能设成显式，
      否则模型无法加载，流程会卡死。
 7. 新建 skill 时，先问用户要隐式还是显式调用。选隐式的，再看它有没有确定的触发动作：写特定类型的文件、
