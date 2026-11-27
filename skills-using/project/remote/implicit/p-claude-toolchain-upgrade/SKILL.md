@@ -7,8 +7,8 @@ description: ALWAYS invoke BEFORE checking or upgrading the Claude Code toolchai
 
 ## 依据
 
-- 版本基线和逐组件细节在 `F:\BaiduSyncdisk\version20240608\main_code_space\other\temp\check_claude\ai-guide\reports\20261026-claude-ai-toolchain-maintenance.md`（下称"清单"）。本 skill 只写流程、检查入口和坑，基线以清单为准。
-- cc-connect、Happy、推送 hook 的现状以 `F:\BaiduSyncdisk\version20240608\main_code_space\other\claude-desktop-phone\README.md` 的"当前状态"为准。清单 2.9 已落后：两端都改跑自编译 fork `v1.5.1-beta.4-pj2`，Discord channels 插件两端都已 disabled。
+- 版本基线和逐组件细节在 `F:\scratch\ai_claude\ai-guide\reports\20261026-claude-ai-toolchain-maintenance.md`（下称"清单"）。本 skill 只写流程、检查入口和坑，基线以清单为准。
+- cc-connect、Happy、推送 hook 的现状以 `F:\my-tools\cc-connect\claude-desktop-phone\README.md` 的"当前状态"为准。清单 2.9 已落后：两端都改跑自编译 fork `v1.5.1-beta.4-pj2`，Discord channels 插件两端都已 disabled。
 - 不在范围内：Codex、Hermes；Karma 已退役（清单 2.4）；zcm6 上的 VS Code 扩展（用户在 zcm6 不用它）。
 
 ## 流程

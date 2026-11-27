@@ -10,13 +10,13 @@
 
 ## 平台环境
 
-Windows 10，bash (git-bash/MSYS)。CentOS HPC 平台上，命令缺失或版本过旧时先检查 `module avail`。
+Windows 11，bash (git-bash/MSYS)。CentOS HPC 平台上，命令缺失或版本过旧时先检查 `module avail`。
 
 zcm6 出网走反向隧道（本地 7897 → zcm6 37897），由浮屿（`fuyu.exe`，开机自启）的内置插件「SSH 代理隧道」维持并自动重连。不要手动 `ssh zcm6-proxy`，也不要再启动旧的 `pei_ssh_univ_keep_zcm6_proxy`，会和它抢端口；外网不通时先用 `tasklist | grep -i fuyu` 确认浮屿在跑，再看 设置 → 插件 → SSH 代理隧道 里 zcm6 的状态。交互式登录由 `~/.bash_soft_env` 设好 `http_proxy`，但 `ssh zcm6 <命令>` 这类非交互调用不会加载它，需自己 `export http_proxy=http://127.0.0.1:37897 https_proxy=http://127.0.0.1:37897 HTTPS_PROXY=http://127.0.0.1:37897`，否则外网请求会静默超时而不是报错。大写 `HTTPS_PROXY` 不能省：zcm6 上 `git pull/push` 走 ssh 连 GitHub，`~/.ssh/config` 的 ProxyCommand 只读它，漏设时报 `Please make sure you have the correct access rights`，看着像权限问题。
 
 zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_soft_env` 照已有条目加一行带注释的 `export PATH=...`。不要跑会改 `~/.bashrc` 的官方安装脚本，直接下载发布包并核对 sha256。系统是 CentOS 7（glibc 2.17、内核 3.10），新版二进制可能跑不起来，优先选静态或 musl 构建，装完实测 `--version`。
 
-看 zcm6 上的结构或轨迹不用下载：用桌面 OVITO 快捷方式（`D:\software\Ovito\ovito-zcm6.cmd`，会先开 `127.0.0.1:20022` → ln2:22 转发）启动本机 OVITO，File → Load Remote File 输入 `sftp://zcm6-ovito/<绝对路径>`（不支持 `~`）。OVITO 不认命令行传入的远程地址，替用户打开只能用 `windows-mcp` 点菜单。matplotlib 等 X 窗口用 `ssh -Y zcm6`，本机 VcXsrv 已开机自启。
+看 zcm6 上的结构或轨迹不用下载：用桌面 OVITO 快捷方式（`D:\software\sci\Ovito\ovito-zcm6.cmd`，会先开 `127.0.0.1:20022` → ln2:22 转发）启动本机 OVITO，File → Load Remote File 输入 `sftp://zcm6-ovito/<绝对路径>`（不支持 `~`）。OVITO 不认命令行传入的远程地址，替用户打开只能用 `windows-mcp` 点菜单。matplotlib 等 X 窗口用 `ssh -Y zcm6`，本机 VcXsrv 已开机自启。
 
 ## 软件安装
 
@@ -36,15 +36,15 @@ Windows 软件（安装包、便携 exe）装到 `D:\software\<AppName>\`，不�
 
 要给用户看的截图和图片，存到当前项目下的 `ai-guide/screenshots/`（文件名以 `<YYYYMMDD>-` 开头），不要只留在 scratchpad 或 Temp：那些路径很深，用户找不到。存好后用 `Start-Process <图片路径>` 在前台打开给用户看。只给自己核对用的中间截图不受此限。
 
-回复里要用户去读某个 Markdown 文件时（待审批的计划、讨论中写的报告、要用户核对的清单），写完用 WordCraft（`D:\software\ArtCraft\WordCraft\wordcraft.exe`）打开（优先经 `windows-mcp` 的 `App(mode="launch_executable")` 或 `powershell -NoProfile -File F:\BaiduSyncdisk\version20240608\main_code_space\pjvasp_package\ssh_utils\pei_ssh_univ_pc_detach.ps1 D:\software\ArtCraft\WordCraft\wordcraft.exe "<文件路径>"` 脱离进程组启动，避免子 shell 退出连带关窗）；只是存档备查的交付文档、执行记录和脚本不打开，在回复末尾列出路径即可。
+回复里要用户去读某个 Markdown 文件时（待审批的计划、讨论中写的报告、要用户核对的清单），写完用 WordCraft（`D:\software\office\ArtCraft\WordCraft\wordcraft.exe`）打开（优先经 `windows-mcp` 的 `App(mode="launch_executable")` 或 `powershell -NoProfile -File F:\core\pjvasp_package\ssh_utils\pei_ssh_univ_pc_detach.ps1 D:\software\office\ArtCraft\WordCraft\wordcraft.exe "<文件路径>"` 脱离进程组启动，避免子 shell 退出连带关窗）；只是存档备查的交付文档、执行记录和脚本不打开，在回复末尾列出路径即可。
 
 ## Skill 编写规范
 
 自生成的 skill 只保留关键步骤、触发条件、核心命令和陷阱。不记录详细工作进度、一次性修复记录或面面俱到的细节。skill 是可复用的流程模板，不是工作日志。
 
-用户级 skill 的上游是 `F:\BaiduSyncdisk\version20240608\main_code_space\codex-config\skills-using\`；`~/.claude/skills`、`~/.agents/skills` 只是安装副本，重装即覆盖。改 skill 先改上游，再同步到安装副本。
+用户级 skill 的上游是 `F:\core\codex-config\skills-using\`；`~/.claude/skills`、`~/.agents/skills` 只是安装副本，重装即覆盖。改 skill 先改上游，再同步到安装副本。
 
-全局指令的上游是 `F:\BaiduSyncdisk\version20240608\main_code_space\codex-config\codex\AGENTS_windows.md`；`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 都是指向它的软链。改全局指令直接改上游文件，不要编辑软链路径（有些工具保存时会把软链换成普通文件），改完在 `codex-config` 提交。
+全局指令的上游是 `F:\core\codex-config\codex\AGENTS_windows.md`；`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 都是指向它的软链。改全局指令直接改上游文件，不要编辑软链路径（有些工具保存时会把软链换成普通文件），改完在 `codex-config` 提交。
 
 ## 交付文档命名
 
@@ -63,10 +63,10 @@ Windows 软件（安装包、便携 exe）装到 `D:\software\<AppName>\`，不�
 
 默认使用以下隔离虚拟环境：
 
-- Python：`~/mysoft/env/pyenv/codex/Scripts/python`
-- pip：`~/mysoft/env/pyenv/codex/Scripts/pip`
+- Python：`~/mysoft/env/pyenv/pyforai/Scripts/python`
+- pip：`~/mysoft/env/pyenv/pyforai/Scripts/pip`
 
-在 ~/.bashrc 或者 ~/.bash_soft_env 中预先定义的 alias `codexpy`, `scanscipy`, `hetbuilderpy`, `dft` 可以快速切换到对应的虚拟环境。
+在 ~/.bashrc 或者 ~/.bash_soft_env 中预先定义的 alias `aipy` (alias `codexpy`), `dft`, `tem`, `scanscipy` 可以快速切换到对应的虚拟环境。
 
 <!-- fuyu: reply marker v5 -->
 ## Reply status marker (added by Fuyu)
