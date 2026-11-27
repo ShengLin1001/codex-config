@@ -146,3 +146,14 @@ React 控件要用原生 setter 赋值再派发 `input` 事件；改前先把原
 锁全站 365 天以上，所以 AI 起草的帖子只填表、不提交，交用户改完自己点「发帖」。两层标签是自绘下拉：
 先 `.tagBoxSelect` 的 `.click()`、再点 `.tagBoxSub li`（如「软件使用」），第二层同理用 `.tagBoxSelect1` / `.tagBoxSub1 li`（「求助」）；
 标题框 `input[placeholder="请输入新主题的标题"]`，正文同编辑页的 `textarea`，都用原生 setter 赋值。
+
+## linux.do（Discourse 发帖）
+
+**2026-11-18** 准则禁止直接发 AI 生成或润色的文字（「只接受截图发出」，最高可永久封号）。AI 起草的帖子被版主以「AI生成、润色内容未截图发出」退回。正文要用户自己写；AI 整理的内容只能做成截图贴上去。
+分类列表 `https://linux.do/categories.json`；`/new-topic?category=<slug>` 直接打开发帖框（求助、闲聊用 `gossip` 搞七捻三）。
+多数分类要求从「类版块组」至少选 1 个标签（如「快问快答」），可选标签看 `/tags.json` 的 `extras.tag_groups`。
+标签页在后台时发帖框高度为 0、点击报「outside of the viewport」，先 `page.bringToFront()` 再操作。
+标题 `#reply-title`、正文 `#reply-control textarea` 用 `fill`；发帖按钮 `#reply-control button.create`。
+低信任等级账号发帖后弹「帖子需要审批」，要等版主通过才可见，`/topics/created-by/<用户名>.json` 里暂时查不到。
+被退回的帖子无法原地编辑：反馈私信里没有编辑入口，`/u/<用户名>/activity/pending` 也是空的，只能新开帖。
+传图用 `make-upload-js.py -selector '#file-uploader'`（直接 `setInputFiles` 会超时），图片会以 `![…](upload://…)` 写进正文。
