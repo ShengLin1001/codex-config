@@ -20,7 +20,7 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 
 ## 软件安装
 
-Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\software\<category>\<AppName>\`（现有分类：`ai`、`dev`、`net`、`office`、`sci`、`util`），不直接散放在 `D:\software\` 根目录，也不装 C 盘或 `~/mysoft`。本机没有 winget，GitHub 发布的软件用 `gh release download` 下载并核对 sha256。
+Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\software\<category>\<AppName>\`（现有分类：`ai`、`dev`、`net`、`office`、`sci`、`util`），不直接散放在 `D:\software\` 根目录，也不装 C 盘或 `~/mysoft`。本机可用 winget；GitHub 发布的软件优先用 `gh release download` 下载并核对 sha256。
 
 ## Windows 桌面操作
 
