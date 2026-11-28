@@ -31,6 +31,7 @@ description: "ALWAYS invoke BEFORE the first windows-mcp call that clicks, types
 - `CONTROL_PREEMPTED` 且 `executed_steps: 0`：刚接管、光晕还没出来时用户动了鼠标，这一步什么都没执行。等用户静止后重试一次即可。
 - 置顶窗口（如 Claude sessions 小窗）不受 `Win+M` 影响，可能盖住目标窗口的一部分，坐标要避开它。
 - `App launch` 后新窗口显示在最上层，前台焦点却可能还在 explorer 上，这时 `Shortcut` 会发到桌面。
+- `App(launch_executable)` 拉起 `powershell.exe`、`cmd.exe` 等控制台程序时不分配可见控制台窗口（`MainWindowHandle=0`），脚本内的 `Get-Credential` 或交互提示会静默卡在后台；需要用户可见的控制台或交互弹窗时，改用 `windows-mcp` 的 `PowerShell` 工具执行 `Start-Process` 启动，并用 `desktop-state.ps1` 核验目标窗口或对话框已出现在真实桌面。
 - `Screenshot` 截图时会隐藏 AI 光晕和提示条，截不到不代表没接管。
 - `Snapshot` 只在需要元素名称或 id 时用，而且要等第 4 步核验过、目标窗口单独在前台后再用，`region` 限定在目标矩形内。它读 UI Automation 时会让 VS Code 等 Electron 程序开启辅助功能、导出整棵元素树，曾在侦察阶段读到满屏的 VS Code，导致其主进程卡死、所有 VS Code 窗口未响应；其他窗口也会挤占它的元素名额。
 - WebView2 应用（如新版 Outlook）第一次读 UI Automation 只能拿到外壳，几秒后再读。
