@@ -1,8 +1,8 @@
 ---
 trigger: always_on
-description: 上下文压缩摘要保留准则与压缩后恢复（防丢失模型方案与否决路径）
+description: 上下文压缩摘要保留准则、压缩后恢复与 deja 废旧记忆作废确认
 ---
-# 上下文压缩与恢复策略
+# 上下文压缩、恢复与记忆纠偏
 
 ## 生成压缩摘要（`<summary>`）时强制保留
 - **禁止复读静态规则**：`## 7. Commitments & Constraints` 严禁抄写 `<user_rules>` / `AGENTS.md` 中已有的固定全局规则，必须全部用于记录**本会话内动态敲定的业务约束、边界条件与参数要求**。
@@ -13,3 +13,6 @@ description: 上下文压缩摘要保留准则与压缩后恢复（防丢失模�
 ## 压缩后恢复（`# Resuming from a compaction`）首轮动作
 - **先重读再落笔**：压缩后首轮严禁仅凭摘要印象直接改代码；编辑前必须先用 `read_file` 重读 `Active Context` 中正在修改的核心目标文件（最多 3–5 个）核实磁盘最新状态。
 - **遇细节缺失查原始日志**：若摘要对某处历史路径、排除原因或参数细节表述模糊，动手前先按需检索 `CHECKPOINT` 底部附带的本会话 `transcript.jsonl` 核对原话与模型原推导，绝不凭默认习惯猜测重来。
+
+## 历史记忆（`deja`）否决与作废
+- **推翻旧记忆时主动申请代标作废**：当用户明确否决或推翻某条由 `deja` 召回的历史会话结论或旧笔记时，除调用 `deja(mode="remember", ...)` 记入新结论外，主动用一句话询问用户是否需要代为将旧记录标为作废；经用户确认后执行 `deja promote <session-id> --state rejected --note "<否决原因>"`（若策略更替用 `--state superseded`；若是过时的单条 `deja-note-*` 笔记则执行 `deja forget --session <note-id>`），无需用户手动管理命令。
