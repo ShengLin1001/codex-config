@@ -1,17 +1,16 @@
 ---
 trigger: model_decision
-description: 本机 Windows 11 硬件、工具链（OVITO/PDF/hetbuilder/PotPlayer）、mcp-keeper 与浮屿常驻服务、代理、编码与脚本踩坑。
+description: 本机 Windows 11 工具链（OVITO/PDF/hetbuilder/PotPlayer）、mcp-keeper 与浮屿常驻服务、代理、编码与脚本踩坑。
 ---
 # Windows 本机环境、工具链与常见坑
 
-## 硬件、软件与常驻服务
-- **硬件**：Windows 11 25H2，Core Ultra X7 358H，32 GB 内存，Intel Arc B390 GPU。
+## 软件与常驻服务
 - **Python / PDF / 视频 / 浏览器**：
   - `hetbuilderpy` 锁定 `ase==3.22.1`（3.29 在 `get_bond_data` 崩溃）。
   - 本机无 LibreOffice；PDF 栅格化用 TeX Live 自带 `pdftoppm`（`D:\software\sci\texlive\2026\bin\windows\`，已在 PATH）。
   - 打开视频用 `D:\software\office\PotPlayer\PotPlayerMini64.exe`；在 agy 中给用户弹出图片/视频/本地 GUI 窗口须经 `windows-mcp`（`run_command` 跑在 `exebox-*` 隐藏桌面，直接 `Start-Process` 不会出现在 `WinSta0\Default` 屏幕上）。
   - 日常与 AI 驱动浏览器已定 Edge，不再推荐换浏览器。
-  - 核验 `.ovito` session 用同版本 Python `ovito` 模块（`pyforai` 当前 3.15.4），不要起 OVITO Basic GUI 抢前台。
+  - 核验 `.ovito` session 用与本机 OVITO 同版本的 Python `ovito` 模块，不要起 OVITO Basic GUI 抢前台。
 - **常驻服务**：
   - **MCP**（`playwright` 8931、`windows-mcp` 8932、`mobile-mcp` 8933）由 `D:\software\ai\mcp-keeper` 独立开机自启托管（不再由浮屿托管）；MCP 异常先查 `mcp-keeper` 与对应端口监听。
   - **浮屿**（`fuyu.exe`）常驻托管 `cc-connect`（`focusd.cc-connect`）、SSH 代理隧道与 SNTP 校时插件；隧道异常先看浮屿是否在跑。勿改本机太平洋时区。

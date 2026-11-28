@@ -261,6 +261,7 @@ Elsevier 单独说一句，因为它看起来像 attach 被检测，其实不是
 | 现象 | 原因与处理 |
 |---|---|
 | 连不上 Edge | 没跑 `start_edge.ps1`，或 Edge 被关了。**永远不要**对 CDP 连接调 `browser.close()`，那会拆掉 DevTools 服务端 |
+| `start_edge.ps1` 报 CDP 9333 无响应 | 9333 可能落入 Windows 动态保留段：用 `netsh int ipv4 show excludedportrange protocol=tcp` 核对后改 `-port 9444`；bash 调本地接口加 `--noproxy '*'` |
 | 挑战永远停在 "Request Verification: In Progress" | 开了系统代理。`start_edge.ps1` 已带 `--no-proxy-server`，确认没被绕过 |
 | 全部 `no_pdf_link (state paywall)` | 直连机构登录掉了；脚本会尝试 WebVPN，仍失败时检查 WebVPN 登录态，必要时用 `start_edge.ps1 -initialize_credentials` 更新凭据 |
 | `state captcha` / 状态 `captcha` | 图形验证，脚本过不了。加 `-human_wait 120` 由用户点，或直接拉出窗口自己过——接管常开。IOP 走的是 Radware Bot Manager，勾选框是 hCaptcha，**勾完还要点图**，所以脚本不去点它：点了只是喂高 bot 评分 |

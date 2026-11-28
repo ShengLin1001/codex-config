@@ -25,7 +25,7 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 - 本机 WordCraft 打开 zcm6 上的 Markdown 文件（自动传到本机 `D:/zcm6-inbox/` 后打开）：`pctypora <文件>`。
 - 传文件：`scp file pc:D:/zcm6-inbox/`（取回用 `scp pc:D:/zcm6-inbox/<name> .`）。
 - 本机启动其他 GUI 程序，要用 `pcovito` 里的 detach 写法（`powershell -NoProfile -File <pei_ssh_univ_pc_detach.ps1> <命令>`）：Windows sshd 会在 ssh 断开时杀掉会话里启动的所有进程。
-- 要在本机跑带 bash 函数的命令（如 `claude -p`），套一层 `"D:\Program Files\Git\usr\bin\bash.exe" -lc "..."`。
+- 要在本机跑带 bash 函数的命令（如 `claude -p`），套一层 `"D:\software\dev\Git\usr\bin\bash.exe" -lc "..."`。
 
 报 `connect to host 127.0.0.1 port 38022: Connection refused` 说明 PC 关机或通道未起，告诉用户即可，不要在 zcm6 侧排查。
 

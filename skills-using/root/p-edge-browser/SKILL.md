@@ -21,7 +21,7 @@ description: "ALWAYS invoke BEFORE using Playwright browser MCP tools (browser_*
 - MCP 配置 args 带 `--init-page <skill 目录>/scripts/agent-indicator.cjs` 时，接管的标签页有橙色呼吸边框，点击 / 悬停前光晕光标移到目标并高亮它（每个动作多约 0.5s）。看不到这些效果就查这条参数；脚本出错会被吞掉，不影响操作。
 - 脚本没覆盖到的，查对应客户端的 MCP 配置（Claude Code：`~/.claude.json`；agy：`~/.gemini/config/mcp_config.json`）→ `mcpServers.playwright`：
   - 报 `Extension not found in ...Google\Chrome` → args 缺 `--browser msedge`。
-  - 扩展页报 `Failed to connect to MCP relay: WebSocket error` → env 缺 `NODE_OPTIONS=--dns-result-order=ipv4first`（本机 IPv6 回环被拦，relay 默认听 `[::1]`）。
+  - 扩展页报 `Failed to connect to MCP relay: WebSocket error` → env 缺 `NODE_OPTIONS=--dns-result-order=ipv4first`（若遇 IPv6 回环被拦，relay 默认听 `[::1]`）。
   - 弹出选标签页界面 / token 不符 → 扩展状态页重新生成 token、重启 Edge，再从扩展 localStorage 读出写回配置（不在对话中显示 token）。
 
 ## 操作规范
@@ -32,6 +32,7 @@ description: "ALWAYS invoke BEFORE using Playwright browser MCP tools (browser_*
 - 文献下载优先用 `$p-literature-download`（批量、按 DOI、带重试）；本 skill 只处理零星单篇。
 - `browser_run_code_unsafe` 的 `filename` 只能读 MCP 输出目录（`--output-dir`，本机是 `C:/Users/louis/.claude/playwright-output`）和工作目录里的文件。skill 自带的脚本先复制进输出目录，再传复制后的绝对路径，用完删掉副本。
 - 上传本地文件：扩展模式下 `setInputFiles` 和 `browser_file_upload` 都可能无效。这时用 `scripts/make-upload-js.py` 在输出目录里生成内嵌文件的 JS，交给 `browser_run_code_unsafe` 的 `filename` 执行。
+- 后台标签页交互：非前台标签页里的菜单或按钮用 `hover`/`click` 易卡在 `visible and stable`，改用 `dispatchEvent('pointerdown')`、`el.click()` 或 `{force: true}`。
 
 ## 多会话并行
 

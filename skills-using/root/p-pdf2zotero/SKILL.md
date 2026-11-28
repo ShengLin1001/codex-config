@@ -76,13 +76,13 @@ python $helper import-ris --file <new-items.ris> --yes
 ```
 
    没有星级写 `- 星级：无`。
-6. 按全局规则用 WordCraft（`D:\software\ArtCraft\WordCraft\wordcraft.exe`）打开确认文档（无 WordCraft 时用 `code -r <文件>`），并告诉用户路径。等用户改完并明确确认后再进入第 4 步。写库前重新读取该文件，以每节的 `星级` 和 `Extra` 两行为准，不用对话里的旧草稿。
+6. 按全局规则用 WordCraft（`D:\software\office\ArtCraft\WordCraft\wordcraft.exe`）打开确认文档（无 WordCraft 时用 `code -r <文件>`），并告诉用户路径。等用户改完并明确确认后再进入第 4 步。写库前重新读取该文件，以每节的 `星级` 和 `Extra` 两行为准，不用对话里的旧草稿。
 
 ## 4. 写入本地数据库
 
 1. 通过 API 记录精确 item key、collection key、现有 `Extra`、星级和 child note 状态。
 2. 正常关闭 Zotero。
-3. 将 `D:\software\zotero\zotero.sqlite` 复制为带时间戳的备份。
+3. 将 `C:\Users\louis\Zotero\zotero.sqlite` 复制为带时间戳的备份。
 4. 只修改确认的行：
    - `tags` / `itemTags`：添加评分；重评时先删除该条目原有星级 tag 的 `itemTags` 行；
    - `fieldsCombined(fieldName='extra')`、`itemData`、`itemDataValues`：写 `Extra`；

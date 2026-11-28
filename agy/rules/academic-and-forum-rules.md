@@ -1,15 +1,14 @@
 ---
 trigger: model_decision
-description: 文献检索与引用核验（CrossRef/OpenAlex）、论坛发帖 AI 合规、跨机器邮箱协作及跨平台 Shell/JSON 陷阱。
+description: 文献检索与引用核验（CrossRef/OpenAlex）、付费墙下载与归档三步标准、跨机器邮箱协作及跨平台 Shell/JSON 陷阱。
 ---
-# 学术检索、发帖合规与通用脚本陷阱
+# 学术文献与跨平台脚本通用边界
 
-## 文献引用与检索
+## 文献检索、下载与归档
 - **DOI/引用必核验**：网页搜索返回的 DOI/引用编造率高，写入报告或下载前必须用 CrossRef API（`https://api.crossref.org/works/<DOI>` 或 `?query.bibliographic=<标题>`）核实存在且元数据匹配。
-- **OpenAlex 限制**（2026-10）：匿名配额约每日 1000 credits（先看 `X-RateLimit-Remaining`）；订阅刊摘要覆盖很低（JMST 5%、JALCOM 7%、MSEA 11%、JMPS 26%），改用 `title.search` 并将计数作下限，配合 CrossRef 补充。
-
-## 论坛发帖 AI 内容规定
-- 替 PJ 往任何论坛发帖前先查其 AI 规定。`linux.do` 与 `cc98` 严禁直接发 AI 生成或润色的正文（`linux.do` 只接受截图），用 `p-humanizer` 去 AI 味不等于合规。遇禁止时只整理截图/表格供 PJ 自己发，不代写正文、不代提交。
+- **OpenAlex 限制**：匿名配额有限（先看 `X-RateLimit-Remaining`）；订阅刊摘要覆盖偏低，统计文献量时改用 `title.search` 作下限并配合 CrossRef 补充。
+- **付费墙全文**：调研结论依赖付费墙全文细节时，直接用 `p-literature-download` 批量下 PDF 并核验抽文本，不让用户手动下、不只凭摘要下结论。
+- **“文献归档”三步完成标准**：1) `p-pdf2zotero` 入库到正确 collection（含星级/Extra）；2) `p-pdf-annotate` 标注并替换附件；3) 用户本人确认读过（不自行推断或提前建议勾掉 todo）。汇报按三步分列状态。
 
 ## 跨机器邮箱与脚本通用坑
 - **文件邮箱**：Windows → zcm6 放 `ai-guide/mailbox/to-zcm6/`，回信放 `to-win/`（原名加 `-ack` / `-reply`）；只执行明确写明“用户已批准”的任务。

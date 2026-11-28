@@ -157,3 +157,7 @@ React 控件要用原生 setter 赋值再派发 `input` 事件；改前先把原
 低信任等级账号发帖后弹「帖子需要审批」，要等版主通过才可见，`/topics/created-by/<用户名>.json` 里暂时查不到。
 被退回的帖子无法原地编辑：反馈私信里没有编辑入口，`/u/<用户名>/activity/pending` 也是空的，只能新开帖。
 传图用 `make-upload-js.py -selector '#file-uploader'`（直接 `setInputFiles` 会超时），图片会以 `![…](upload://…)` 写进正文。
+
+## submit.elsevier.com（Elsevier 新投稿系统）
+
+**2026-10** 旧确认页报错时数据仍在服务端，可在已登录页通过 `auth.submit.elsevier.com` + `core.submit.elsevier.com/core/v1/submissions` 查回；扩展模式 `setInputFiles` 被拒时可起本地 CORS+Private-Network HTTP 服务转 `DataTransfer` 赋值（或走 `make-upload-js.py`）；审核页声明框只存在前端，刷新即丢。
