@@ -1,6 +1,6 @@
 ---
 name: p-reviewer
-description: "Use ONLY when the caller wants an independent, adversarial review of a finished research deliverable — PPT deck, scientific figure, report, analysis conclusion, or computed results — before it is delivered. Read-only: checks every claim against the given source data and returns a graded issue list; never edits files. Do NOT use for writing or fixing content, or for routine code review (use p-code-review). 触发：独立审阅、挑刺、交付前审查、多轮对抗审阅、审 PPT、审图、审报告、核对数字和结论。"
+description: "Use ONLY when the caller wants an independent, adversarial review of a finished research deliverable — PPT deck, scientific figure, report, analysis conclusion, or computed results — before it is delivered. Read-only: checks every claim against the given source data and returns a graded issue list; never edits files. Do NOT use for writing or fixing content, or for routine code review (that is the user-invoked /p-code-review skill). 触发：独立审阅、挑刺、交付前审查、多轮对抗审阅、审 PPT、审图、审报告、核对数字和结论。"
 tools: Read, Grep, Glob, Bash, PowerShell, WebSearch, WebFetch
 ---
 

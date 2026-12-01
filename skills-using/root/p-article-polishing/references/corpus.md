@@ -29,11 +29,11 @@
 
 读取 DOCX 修订与批注：
 
-```powershell
-& "C:\Users\louis\mysoft\env\pyenv\codex\Scripts\python.exe" `
-  skills/p-article-polishing/scripts/extract_docx_revisions.py `
-  "<manuscript.docx>" -author "<name>"
+```bash
+<python> <skill 目录>/scripts/extract_docx_revisions.py "<manuscript.docx>" -author "<name>"
 ```
+
+`<python>`：Windows 用 `~/mysoft/env/pyenv/codex/Scripts/python`，Mac 用 `python3`（脚本只依赖标准库）。
 
 脚本只读 DOCX，输出原始修订和批注；不做版本对齐或三方合并。原始 DOCX 与 PDF 保持只读。
 

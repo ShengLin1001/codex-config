@@ -40,7 +40,7 @@
 
 - 另出一份投稿用的 tex：删掉 `%` 注释、`\rev` 和 xcolor，拍平目录并写 `\graphicspath{{./}}`，保留 `\linenumbers`。然后用 `pdftotext` 与送审版比对，正文差异应为 0 行。
 - pdflatex 读不了 TIFF：zip 里的图用 PDF；若期刊要求单独上传 TIFF，另出一套 600 dpi LZW 的 TIFF。
-- 中文路径下用 PowerShell 的 `Compress-Archive` 打包，7-Zip 等工具会失败。
+- Windows 上中文路径下用 PowerShell 的 `Compress-Archive` 打包，7-Zip 等工具会失败。
 - 集群上的 PyMuPDF 太旧，跑不了 `shrink_pdf.py`，改用 Ghostscript 逐档降 dpi：
 
   ```bash
