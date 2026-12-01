@@ -89,7 +89,7 @@ Mac `jun/.claude/` 中对应副本已同步修改。未做：给 Mac `compaction
 
 ## 5. 待办 / 待作者确认
 
-1. ~~zcm6 未同步~~ **已完成**：zcm6 的 `~/mysoft/pei/codex-config` 快进到 `bc9c22c`，用 `~/mysoft/env/pyenv/codex/bin/python3` 运行 `install_agy.py`（同步 11 个文件、15 个 skill）和 `test_agy_tools.py`，均通过。系统自带的 `python3` 是 3.6，缺 `sys.stdout.reconfigure`，跑不了 `install_agy.py`。zcm6 上 `agy -p`（1.5.20）不调用工具即可复述新规则，确认已常驻加载。zcm6 的 Claude/Codex skill 安装副本（`pei_ai_univ_reinstall`）未重装。
+1. ~~zcm6 未同步~~ **已完成**：zcm6 的 `~/mysoft/pei/codex-config` 快进到 `bc9c22c`，用 `~/mysoft/env/pyenv/codex/bin/python3` 运行 `install_agy.py`（同步 11 个文件、15 个 skill）和 `test_agy_tools.py`，均通过。系统自带的 `python3` 是 3.6，缺 `sys.stdout.reconfigure`，跑不了 `install_agy.py`。zcm6 上 `agy -p`（1.5.20）不调用工具即可复述新规则，确认已常驻加载。随后在 zcm6 运行 `pei_ai_univ_reinstall -global -root`，`~/.agents/skills`（实体）及软链到它的 `~/.claude`、`~/.openclaw`、`~/.hermes` 下的 skill 副本均与上游一致。
 2. 在 Windows 新开 agy 会话真实触发一次，确认会先问、写入位置与格式正确（规则只对新会话生效）。
 3. `~/.gemini/config/skills` 下 7 个 `openspec*` 在上游已删除，`install_agy.py` 提示手动清理。
 4. deja 笔记的 `project` 写法不统一，影响"本项目优先"的召回。
