@@ -89,9 +89,9 @@ Mac `jun/.claude/` 中对应副本已同步修改。未做：给 Mac `compaction
 
 ## 5. 待办 / 待作者确认
 
-1. **zcm6 未同步**：需在 zcm6 拉取 `847ba01` 并运行 `install_agy.py`。
+1. ~~zcm6 未同步~~ **已完成**：zcm6 的 `~/mysoft/pei/codex-config` 快进到 `bc9c22c`，用 `~/mysoft/env/pyenv/codex/bin/python3` 运行 `install_agy.py`（同步 11 个文件、15 个 skill）和 `test_agy_tools.py`，均通过。系统自带的 `python3` 是 3.6，缺 `sys.stdout.reconfigure`，跑不了 `install_agy.py`。zcm6 上 `agy -p`（1.5.20）不调用工具即可复述新规则，确认已常驻加载。zcm6 的 Claude/Codex skill 安装副本（`pei_ai_univ_reinstall`）未重装。
 2. 在 Windows 新开 agy 会话真实触发一次，确认会先问、写入位置与格式正确（规则只对新会话生效）。
 3. `~/.gemini/config/skills` 下 7 个 `openspec*` 在上游已删除，`install_agy.py` 提示手动清理。
 4. deja 笔记的 `project` 写法不统一，影响"本项目优先"的召回。
 5. Mac `jun/.claude/` 是手工改写的副本（rules、agents 与上游不是 1:1），上游再改时需人工同步。
-6. `F:\scratch\ai_gemini` 不是 git 仓库，11-28 的 3 份 agy 交付文档（`compaction-and-deja`、`session-hijack-forensics`、`ponytail-dual-install`）仍未入库。
+6. ~~11-28 的 3 份 agy 交付文档未入库~~ **已完成**：`F:\scratch\ai_gemini` 不是 git 仓库，已将 `compaction-and-deja`、`session-hijack-forensics`、`ponytail-dual-install` 原样归档到本目录（`bc9c22c`）。
