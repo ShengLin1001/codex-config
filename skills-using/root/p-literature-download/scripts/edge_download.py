@@ -293,6 +293,39 @@ def close_stale_pdf_tabs(page) -> None:
             pass
 
 
+def find_challenge_tab(page, kinds=("cloudflare", "captcha")):
+    """Return (tab, state) for the first open tab sitting on a challenge."""
+    for pg in [page] + [p for p in page.context.pages if p is not page]:
+        try:
+            found = get_page_state(pg.content(), pg.url)
+            if found in kinds:
+                return pg, found
+        except Exception:
+            pass
+    return None, ""
+
+
+def surface_challenge_tab(endpoint: str, pg, state: str, human_wait: int,
+                          surfaced_ids: set) -> bool:
+    """Bring a challenge tab to the foreground once so a human can clear it.
+
+    Keying by (tab id, state, host) avoids spamming focus on the same wall
+    while still surfacing a second challenge that opens on a PDF asset host.
+    """
+    key = (id(pg), state, urlsplit(pg.url or "").netloc.lower())
+    if key in surfaced_ids:
+        return False
+    surfaced_ids.add(key)
+    set_window_state(endpoint, "normal")
+    try:
+        pg.bring_to_front()
+    except Exception:
+        pass
+    print(f"   🖐  {state}: 请在弹出的标签页里手动完成人机验证，最多等 {human_wait}s"
+          + f"（{(pg.url or '')[:60]}）")
+    return True
+
+
 def get_challenge_state(page, state: str) -> str:
     """Report a challenge still standing as the state, wherever its tab is.
 
@@ -328,10 +361,15 @@ def try_institution_login(page):
         if not page.evaluate(JS_OPEN_INSTITUTION):
             return False
         page.wait_for_timeout(3500)
-        if page.evaluate(JS_TYPE_INSTITUTION, INSTITUTION):
+        typed = page.evaluate(JS_TYPE_INSTITUTION, INSTITUTION)
+        if typed:
             page.wait_for_timeout(2500)
             page.evaluate(JS_PICK_INSTITUTION, INSTITUTION)
         page.wait_for_timeout(6000)
+        # Dropdown-only login pages (e.g. ASME) ignore JS_TYPE_INSTITUTION and
+        # would otherwise leave resolve_candidates idling until the full timeout.
+        if not typed and get_page_state(page.content(), page.url) == "institution_login":
+            return False
         return True
     except Exception:
         return False
@@ -564,6 +602,9 @@ def open_via_webvpn(endpoint: str, home, page, target_url: str) -> str:
     home.locator(WEBVPN_SEARCH).fill(target_url)
     target_path = urlsplit(target_url).path.strip("/")
     target_doi = re.search(r"10\.\d{4,9}/[^?#]+", target_url, re.I)
+    # Publishers often rewrite the path on redirect (doi.org -> article slug,
+    # /pii/ -> /abs/pii/), so recognize any brand-new WebVPN tab spawned here.
+    sbefore_ids = {tid for tid, _ in get_page_list(endpoint)}
     home.locator(".portal-search__button").click()
     deadline = time.time() + 90
     while time.time() < deadline:
@@ -571,7 +612,9 @@ def open_via_webvpn(endpoint: str, home, page, target_url: str) -> str:
             same_target = bool(target_path) and target_path in urlsplit(url).path
             if target_doi and target_doi.group(0).lower() in url.lower():
                 same_target = True
-            if not check_webvpn_url(url) or not same_target or url == page.url:
+            if (not check_webvpn_url(url)
+                    or not (tid not in sbefore_ids or same_target)
+                    or url == page.url):
                 continue
             page.goto(url, wait_until="domcontentloaded", timeout=90000)
             if url == home.url:
@@ -672,20 +715,39 @@ TAKEOVER_POLL_TIMEOUT = 60
 
 
 def poll_takeover_pdf(page, sbefore, doi, title, srejected,
-                      timeout=TAKEOVER_POLL_TIMEOUT):
+                      timeout=TAKEOVER_POLL_TIMEOUT,
+                      no_auto_click=False, endpoint="", human_wait=0,
+                      surfaced_ids=None):
     """Rescan at 5/10/.../60s while a PDF navigation settles."""
     next_click = 0.0
-    for elapsed in range(TAKEOVER_POLL_INTERVAL, timeout + 1,
-                         TAKEOVER_POLL_INTERVAL):
+    surfaced_ids = surfaced_ids if surfaced_ids is not None else set()
+    deadline = time.time() + timeout
+    first_pass = True
+    while first_pass or time.time() < deadline:
+        if page.is_closed():
+            return None, ""
         # The caller already spent the first 5s waiting for a download event.
-        if elapsed > TAKEOVER_POLL_INTERVAL:
+        if not first_pass:
             time.sleep(TAKEOVER_POLL_INTERVAL)
+            if page.is_closed():
+                return None, ""
+        first_pass = False
         data, src = grab_takeover_pdf(page, doi, title, srejected)
         if not data:
             data, src = grab_downloaded_pdf(
                 sbefore, doi, title, srejected=srejected)
         if data:
             return data, src
+
+        if no_auto_click:
+            cpage, cstate = find_challenge_tab(page)
+            if cpage:
+                if not human_wait:
+                    return None, ""
+                if surface_challenge_tab(
+                        endpoint, cpage, cstate, human_wait, surfaced_ids):
+                    deadline = max(deadline, time.time() + human_wait)
+            continue
 
         # A PDF navigation may first land on Turnstile. Keep the same 20s click
         # cadence as the outer loop; otherwise polling would only watch a wall.
@@ -854,7 +916,7 @@ def fetch_any_in_page(page, urls):
 # --- resolve: Playwright ------------------------------------------------
 
 def resolve_candidates(endpoint, page, doi, title, timeout, human_wait,
-                       publisher_url="", webvpn=False):
+                       publisher_url="", webvpn=False, no_auto_click=False):
     """Open an article directly or through WebVPN, then resolve its PDF."""
     asked_human = False
     tried_institution = False
@@ -865,6 +927,7 @@ def resolve_candidates(endpoint, page, doi, title, timeout, human_wait,
     state = "navigating"
     sbefore = snapshot_downloads()
     srejected = set()
+    surfaced_ids = set()
     try:
         home = None
         if webvpn:
@@ -874,9 +937,15 @@ def resolve_candidates(endpoint, page, doi, title, timeout, human_wait,
             goto_article(page, doi)
         deadline = time.time() + timeout
         while time.time() < deadline:
+            if page.is_closed():
+                print("   ⏭  当前标签页已被手动关闭，放弃本篇并跳过")
+                return [], "user_aborted", None, ""
             try:
                 html = page.content()
             except Exception:
+                if page.is_closed():
+                    print("   ⏭  当前标签页已被手动关闭，放弃本篇并跳过")
+                    return [], "user_aborted", None, ""
                 time.sleep(2)
                 continue
             state = get_page_state(html, page.url)
@@ -910,9 +979,18 @@ def resolve_candidates(endpoint, page, doi, title, timeout, human_wait,
             else:
                 lost_since = 0.0
 
-            # Cloudflare is the script's job: keep re-clicking the Turnstile
-            # checkbox with human-shaped motion until it lets go.
+            # Cloudflare is the script's job unless -no_auto_click is set, in
+            # which case surface the visible tab for manual completion (or fail
+            # fast when human_wait is 0).
             if state == "cloudflare":
+                if no_auto_click:
+                    if not human_wait:
+                        return [], "cloudflare", None, ""
+                    if surface_challenge_tab(
+                            endpoint, page, "cloudflare", human_wait, surfaced_ids):
+                        deadline = max(deadline, time.time() + human_wait)
+                    time.sleep(4)
+                    continue
                 if time.time() >= next_click:
                     next_click = time.time() + 20
                     hit = click_turnstile_human(page)
@@ -927,18 +1005,29 @@ def resolve_candidates(endpoint, page, doi, title, timeout, human_wait,
             # An image captcha cannot be scripted; if the caller opted into
             # being asked, surface the tab once.
             if state == "captcha":
+                if no_auto_click and not human_wait:
+                    return [], "captcha", None, ""
                 if human_wait and not asked_human:
                     asked_human = True
-                    set_window_state(endpoint, "normal")
-                    page.bring_to_front()
-                    print(f"   🖐  captcha: 请在弹出的标签页里完成验证，最多等 {human_wait}s")
+                    surface_challenge_tab(
+                        endpoint, page, "captcha", human_wait, surfaced_ids)
                     deadline = max(deadline, time.time() + human_wait)
                 time.sleep(4)
                 continue
 
             # A Cloudflare challenge can also be one tab over (Elsevier opens
             # it there), in which case this tab still reads as the article.
-            if time.time() >= next_click and clear_sibling_challenges(page):
+            if no_auto_click:
+                cpage, cstate = find_challenge_tab(page)
+                if cpage and cpage is not page:
+                    if not human_wait:
+                        return [], cstate, None, ""
+                    if surface_challenge_tab(
+                            endpoint, cpage, cstate, human_wait, surfaced_ids):
+                        deadline = max(deadline, time.time() + human_wait)
+                    time.sleep(4)
+                    continue
+            elif time.time() >= next_click and clear_sibling_challenges(page):
                 next_click = time.time() + 20
                 time.sleep(random.uniform(6, 10))
                 continue
@@ -968,9 +1057,11 @@ def resolve_candidates(endpoint, page, doi, title, timeout, human_wait,
                             if data:
                                 break
                             try:
-                                data = grab(
-                                    page, url,
-                                    min(TAKEOVER_POLL_INTERVAL, timeout))
+                                # Silverchair inline-PDF redirects (ASME/AIP/RSC/OUP)
+                                # often take 7-15s to commit; capping goto at 5s aborts them.
+                                grab_timeout = min(
+                                    60 if grab is fetch_after_navigate else 15, timeout)
+                                data = grab(page, url, grab_timeout)
                             except Exception:
                                 data = None
                             if data:
@@ -982,7 +1073,14 @@ def resolve_candidates(endpoint, page, doi, title, timeout, human_wait,
                             # 5/10/.../60s before moving to the next one.
                             data, src = poll_takeover_pdf(
                                 page, sbefore, doi, title, srejected,
-                                min(TAKEOVER_POLL_TIMEOUT, timeout))
+                                min(TAKEOVER_POLL_TIMEOUT, timeout),
+                                no_auto_click=no_auto_click,
+                                endpoint=endpoint,
+                                human_wait=human_wait,
+                                surfaced_ids=surfaced_ids)
+                            if page.is_closed():
+                                print("   ⏭  当前标签页已被手动关闭，放弃本篇并跳过")
+                                return [], "user_aborted", None, ""
                             if data:
                                 break
                         if data:
@@ -997,6 +1095,8 @@ def resolve_candidates(endpoint, page, doi, title, timeout, human_wait,
                 # click branches above have it. The deadline bounds the loop.
                 challenge = get_challenge_state(page, state)
                 if challenge == "cloudflare":
+                    if no_auto_click and not human_wait:
+                        return urls, "cloudflare", None, ""
                     continue
                 if tried_institution:
                     return urls, challenge, data, src
@@ -1019,6 +1119,9 @@ def resolve_candidates(endpoint, page, doi, title, timeout, human_wait,
             time.sleep(4)
         return [], state, None, ""
     except Exception as exc:
+        if page.is_closed():
+            print("   ⏭  当前标签页已被手动关闭，放弃本篇并跳过")
+            return [], "user_aborted", None, ""
         return [], f"error: {str(exc)[:120]}", None, ""
     finally:
         try:
@@ -1058,7 +1161,7 @@ def get_output_name(doi):
 
 
 def download_one(endpoint, doi, out_dir, timeout, human_wait, name, title="",
-                 publisher_url=""):
+                 publisher_url="", no_auto_click=False):
     """Try the direct publisher path, then WebVPN once if it fails."""
     from playwright.sync_api import sync_playwright
 
@@ -1070,14 +1173,16 @@ def download_one(endpoint, doi, out_dir, timeout, human_wait, name, title="",
         page = get_tab_by_token(browser.contexts[0], token)
         close_stale_pdf_tabs(page)
         urls, state, data, src = resolve_candidates(
-            endpoint, page, doi, title, timeout, human_wait)
+            endpoint, page, doi, title, timeout, human_wait,
+            no_auto_click=no_auto_click)
         # Never browser.close(): on a CDP attachment that tears the DevTools
         # server down and Edge stops accepting clients.
-    if not data and urls:
+    if (not data and urls and state != "user_aborted"
+            and not (no_auto_click and state in ("cloudflare", "captcha"))):
         data, src = cdp_download(endpoint, urls, min(120, timeout))
 
     direct_state = state
-    if not data:
+    if not data and direct_state != "user_aborted":
         print("   ↪️  直连未取到 PDF，改走浙江大学 WebVPN")
         token = open_background_tab(endpoint)
         with sync_playwright() as p:
@@ -1086,16 +1191,21 @@ def download_one(endpoint, doi, out_dir, timeout, human_wait, name, title="",
             close_stale_pdf_tabs(page)
             urls, state, data, src = resolve_candidates(
                 endpoint, page, doi, title, timeout, human_wait,
-                publisher_url=publisher_url, webvpn=True)
-        if not data and urls:
+                publisher_url=publisher_url, webvpn=True,
+                no_auto_click=no_auto_click)
+        if (not data and urls and state != "user_aborted"
+                and not (no_auto_click and state in ("cloudflare", "captcha"))):
             data, src = cdp_download(endpoint, urls, min(120, timeout))
         res["access_via"] = WEBVPN_HOST
 
     res["state"] = state
     if not data:
-        if state == "captcha":
+        if state == "user_aborted":
+            res.update(status="user_aborted",
+                       reason="用户手动关闭标签页，已跳过")
+        elif state == "captcha" or (no_auto_click and state == "cloudflare"):
             res.update(status="captcha",
-                       reason="图形验证未通过，用 -human_wait 120 自己点，或手动接管")
+                       reason="人机验证未通过，用 -human_wait 120 自己点，或手动接管")
         else:
             res.update(
                 status="fetch_failed" if urls else "no_pdf_link",
@@ -1122,7 +1232,13 @@ SRETRIABLE = {"failed", "no_pdf_link", "fetch_failed", "error"}
 # instant retries is itself part of what the wall scores.
 RETRY_BACKOFF = 45
 
-DEFAULTS = {"retries": 0, "human_wait": 0, "skip_existing": False, "timeout": 300}
+DEFAULTS = {
+    "retries": 0,
+    "human_wait": 0,
+    "skip_existing": False,
+    "timeout": 300,
+    "no_auto_click": False,
+}
 
 PRESETS = {
     # An agent reruns the script itself when it sees a failure, so in-script
@@ -1191,7 +1307,8 @@ def download_doi(args, doi, out_dir, label):
     print(f"\u25b6\ufe0f  {label} {doi}  -> {name}")
     try:
         res = download_one(args.cdp, doi, out_dir, args.timeout,
-                           args.human_wait, name, title, publisher_url)
+                           args.human_wait, name, title, publisher_url,
+                           no_auto_click=args.no_auto_click)
     except Exception as exc:
         res = {"doi": doi, "status": "error", "file": None,
                "state": "", "reason": str(exc)[:200]}
@@ -1231,6 +1348,8 @@ def selftest():
     """Offline check of the orchestration and the two vendored modules."""
     # page-state classification
     assert get_page_state("<html>Just a moment...</html>", "https://x/") == "cloudflare"
+    assert get_page_state("<html><title>請稍候...</title></html>", "https://x/") == "cloudflare"
+    assert get_page_state("<html><title>请稍候...</title></html>", "https://x/") == "cloudflare"
     assert get_page_state("<html/>", "https://x/a/1.pdf") == "pdf_ready"
     assert get_page_state("<html>hcaptcha</html>", "https://x/") == "captcha"
     assert get_page_state("<html>citation_pdf_url</html>", "https://x/") == "article"
@@ -1367,21 +1486,80 @@ def selftest():
     # presets: an explicit flag always beats the preset
     def ns(**kw):
         base = dict(preset=None, output=".", report="", retries=None,
-                    human_wait=None, skip_existing=None, timeout=None)
+                    human_wait=None, skip_existing=None, timeout=None,
+                    no_auto_click=None)
         return argparse.Namespace(**{**base, **kw})
 
     args = apply_preset(ns(preset="human"))
-    assert (args.retries, args.human_wait, args.skip_existing) == (2, 120, True)
+    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click) == (
+        2, 120, True, False)
     assert args.report.endswith("report.json")
+    args = apply_preset(ns(preset="human", no_auto_click=True))
+    assert args.no_auto_click is True and args.human_wait == 120
     args = apply_preset(ns(preset="agent"))
-    assert (args.retries, args.human_wait, args.skip_existing) == (0, 0, True)
+    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click) == (
+        0, 0, True, False)
     args = apply_preset(ns(preset="human", retries=0, report="r.json"))
     assert args.retries == 0 and args.report == "r.json"
     args = apply_preset(ns())
-    assert (args.retries, args.timeout, args.report) == (0, 300, "")
+    assert (args.retries, args.timeout, args.report, args.no_auto_click) == (
+        0, 300, "", False)
+
+    # -no_auto_click must never invoke click_turnstile_human and must fail fast
+    # when human_wait is 0; surface_challenge_tab deduplicates per (tab, state, host).
+    class _DummyCtx:
+        def __init__(self, pages):
+            self.pages = pages
+
+    class _DummyPage:
+        def __init__(self, url, html, closed=False):
+            self.url = url
+            self._html = html
+            self._closed = closed
+            self.brought = 0
+            self.context = _DummyCtx([self])
+
+        def is_closed(self):
+            return self._closed
+
+        def content(self):
+            return self._html
+
+        def evaluate(self, *_a, **_kw):
+            return False
+
+        def bring_to_front(self):
+            self.brought += 1
+
+    dummy_cf = _DummyPage("https://www.sciencedirect.com/x", "<html>Just a moment...</html>")
+    dummy_closed = _DummyPage("https://www.sciencedirect.com/x", "", closed=True)
+    surfaced = set()
+    orig_win_state = globals()["set_window_state"]
+    orig_click = globals()["click_turnstile_human"]
+    orig_grab_dl = globals()["grab_downloaded_pdf"]
+    globals()["set_window_state"] = lambda *_a, **_kw: None
+    globals()["click_turnstile_human"] = lambda *_a, **_kw: (_ for _ in ()).throw(
+        AssertionError("click_turnstile_human called under -no_auto_click"))
+    globals()["grab_downloaded_pdf"] = lambda *_a, **_kw: (None, "")
+    try:
+        assert poll_takeover_pdf(
+            dummy_closed, set(), "10.1/x", "T", set(), timeout=5,
+            no_auto_click=True, human_wait=120) == (None, "")
+        assert poll_takeover_pdf(
+            dummy_cf, set(), "10.1/x", "T", set(), timeout=5,
+            no_auto_click=True, human_wait=0) == (None, "")
+        assert surface_challenge_tab("http://127.0.0.1:9333", dummy_cf, "cloudflare", 120, surfaced)
+        assert not surface_challenge_tab("http://127.0.0.1:9333", dummy_cf, "cloudflare", 120, surfaced)
+        dummy_cf.url = "https://pdf.sciencedirectassets.com/y"
+        assert surface_challenge_tab("http://127.0.0.1:9333", dummy_cf, "cloudflare", 120, surfaced)
+        assert dummy_cf.brought == 2
+    finally:
+        globals()["set_window_state"] = orig_win_state
+        globals()["click_turnstile_human"] = orig_click
+        globals()["grab_downloaded_pdf"] = orig_grab_dl
 
     # a settled verdict must never be retried
-    assert not SRETRIABLE & {"unsupported", "skipped", "downloaded", "captcha"}
+    assert not SRETRIABLE & {"unsupported", "skipped", "downloaded", "captcha", "user_aborted"}
 
     # the report keeps input order and one entry per DOI, however often retried
     with tempfile.TemporaryDirectory() as tmp:
@@ -1414,6 +1592,9 @@ def main():
                     help="local state root; holds profile/ and download/ "
                          f"(default {DATA_DIR})")
     ap.add_argument("-skip_existing", action="store_true", default=None)
+    ap.add_argument("-no_auto_click", action="store_true", default=None,
+                    help="never auto-click Cloudflare Turnstile; surface the tab "
+                         "for manual completion when -human_wait > 0, or fail fast when 0")
     ap.add_argument("-report", default="")
     ap.add_argument("-selftest", action="store_true")
     args = apply_preset(ap.parse_args())
@@ -1436,9 +1617,10 @@ def main():
     set_window_state(args.cdp, "minimized")
     print(f"\U0001f4e1 {args.cdp}  \u00b7  {len(ldoi)} DOIs  ->  {out_dir}")
     print(f"\U0001f4e5 \u6d4f\u89c8\u5668\u4e0b\u8f7d\u76ee\u5f55\uff1a{DOWNLOAD_DIR}")
-    if args.preset:
-        print(f"\u2699\ufe0f  preset {args.preset}\uff1aretries={args.retries} "
-              f"human-wait={args.human_wait} timeout={args.timeout}")
+    if args.preset or args.no_auto_click:
+        print(f"\u2699\ufe0f  preset {args.preset or 'default'}\uff1aretries={args.retries} "
+              f"human-wait={args.human_wait} timeout={args.timeout} "
+              f"no-auto-click={args.no_auto_click}")
 
     results = download_batch(args, ldoi, out_dir)
     write_report(args.report, ldoi, {r["doi"]: r for r in results})

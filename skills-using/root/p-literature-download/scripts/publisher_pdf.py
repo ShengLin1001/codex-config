@@ -52,7 +52,10 @@ def get_page_state(html: str, url: str) -> str:
             or "challenges.cloudflare.com" in low or "verifying you are human" in low
             or "request verification" in low
             or "review the security of your connection" in low
-            or "enable javascript and cookies to continue" in low):
+            or "enable javascript and cookies to continue" in low
+            or "請稍候" in low or "请稍候" in low
+            or "正在验证您是否是真人" in low or "正在驗證您是否是真人" in low
+            or "确认您是真人" in low or "確認您是真人" in low):
         return "cloudflare"
     if "hcaptcha" in low or "g-recaptcha" in low or "recaptcha/api" in low:
         return "captcha"
@@ -254,7 +257,7 @@ JS_ACCEPT_CONSENT = r"""
 # "Institutional Login"; some show only a bare "Sign in".
 JS_OPEN_INSTITUTION = r"""
 (() => {
-  const re = /access through your institution|institutional (log ?in|access|sign)|sign in via your institution|log in via (your )?institution|通过您的机构/i;
+  const re = /access\s+through\s+your\s+(institution|organization)|institutional\s+(log\s?in|access|sign)|sign\s+in\s+via\s+your\s+(institution|organization)|log\s+in\s+via\s+(your\s+)?(institution|organization)|通过您的机构/i;
   const els = [...document.querySelectorAll('a,button,[role=button]')];
   const t = els.find(e => re.test((e.innerText||'') + ' ' + (e.getAttribute('aria-label')||'')));
   if (t) { t.click(); return 'inst'; }

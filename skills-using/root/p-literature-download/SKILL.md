@@ -125,7 +125,8 @@ python <skill目录>/scripts/edge_download.py <skill目录>/examples/dois-sample
 | `-skip_existing` | 已有同名文件就跳过，用于补跑 |
 | `-report` | 每篇写一次 JSON，长跑过程中可随时查看 |
 | `-cdp` | CDP 端点（默认 `http://127.0.0.1:9333`） |
-| `-human_wait N` | **只**在遇到 hCaptcha / reCAPTCHA 图形验证时把标签页弹到前台等 N 秒。Cloudflare 一律由脚本自己拟人化点击通过，不打扰用户 |
+| `-human_wait N` | **只**在遇到 hCaptcha / reCAPTCHA 图形验证时把标签页弹到前台等 N 秒。默认 Cloudflare 由脚本拟人化点击通过；配合 `-no_auto_click` 时 Cloudflare 同样弹到前台等你手动点 |
+| `-no_auto_click` | 禁用 Cloudflare Turnstile 自动点击；`-human_wait > 0` 时把验证标签页弹到前台等你手动完成，`-human_wait 0` 时立即报 `captcha` 退出 |
 | `-data_dir` | 本机状态根目录（默认 `~/.pj/p-literature-download`），下辖 `profile/` 与 `download/` |
 | `-selftest` | 只跑离线自检，不联网、不下载 |
 
@@ -154,7 +155,8 @@ python <skill目录>/scripts/edge_download.py <skill目录>/examples/dois-sample
 resolve 循环每几秒重读一次所有标签页，所以：
 
 - 你手动过掉 Cloudflare / 验证码 / 机构登录 —— 下一轮轮询自动接着往下走；
-- 你手动打开 PDF（本标签页或新开标签页都行）—— 直接被捕捉为该篇正文，记为下载成功。
+- 你手动打开 PDF（本标签页或新开标签页都行）—— 直接被捕捉为该篇正文，记为下载成功；
+- 确认某篇机构无权限、不想再等超时时，直接手动关闭脚本正在驱动的那个标签页 —— 立刻记为 `user_aborted`（跳过 WebVPN 兜底与后续重试），自动切到下一篇。
 
 判据是 `document.contentType == "application/pdf"`，不是 URL 后缀：PNAS 的
 `/doi/pdf/`、IEEE 的 `getPDF.jsp`、Annual Reviews 的 `?mimetype=application/pdf`
