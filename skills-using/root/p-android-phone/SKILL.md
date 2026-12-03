@@ -8,7 +8,8 @@ description: "ALWAYS invoke BEFORE operating PJ's Android spare phone — adb sh
 ## 设备与连接
 
 - iQOO Neo5（V2055A），OriginOS 4 / Android 14，1080x2400，序列号 `341826557700BOO`，USB 调试已「始终允许」。
-- adb 用 `D:/software/platform-tools/adb.exe`；PATH 上 vivo pcsuite 自带的 adb 不要用。Git Bash 里先 `export MSYS_NO_PATHCONV=1`，否则 `/sdcard` 会被改写成 Windows 路径。
+- 主力机 vivo X300 Pro（V2502DA），OriginOS，默认输入法 `com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService`，已配对无线调试。
+- adb 用 `D:/software/dev/android-sdk/platform-tools/adb.exe`（`ANDROID_HOME=D:/software/dev/android-sdk`）；PATH 上 vivo pcsuite 自带的 adb 不要用。在 agy `run_command` 下跑 `adb start-server` 会随沙箱退出被回收，需经 `windows-mcp` 在独立进程树拉起。Git Bash 里先 `export MSYS_NO_PATHCONV=1`，否则 `/sdcard` 会被改写成 Windows 路径。
 - `offline`：先 `adb kill-server && adb start-server`，别用 `adb reconnect`（会让设备直接从列表消失）。
 - `adb devices` 为空：电脑报 `Device Descriptor Request Failed` 是 USB 层没连上，请 PJ 检查数据线和 USB 口（换口解决过描述符失败），再查 vivo 办公套件的 vivoSyncService、vivoesService 是否在跑——它们抢 adb 接口，已改成手动启动，别打开 vivo 办公套件。`unauthorized` 请 PJ 在手机上允许并勾「始终允许」。
 
@@ -31,7 +32,7 @@ description: "ALWAYS invoke BEFORE operating PJ's Android spare phone — adb sh
 mobile-mcp 注册在用户级 MCP 配置（Claude Code：`~/.claude.json`，agy：`~/.gemini/config/mcp_config.json`，所有项目可用，工具名 `mobile_*`）。Claude Code 重装用：
 
 ```bash
-claude mcp add-json -s user mobile-mcp '{"type":"stdio","command":"cmd","args":["/c","npx","-y","@mobilenext/mobile-mcp@1.0.17"],"env":{"ANDROID_HOME":"D:/software/android-sdk"}}'
+claude mcp add-json -s user mobile-mcp '{"type":"stdio","command":"cmd","args":["/c","npx","-y","@mobilenext/mobile-mcp@1.0.17"],"env":{"ANDROID_HOME":"D:/software/dev/android-sdk"}}'
 ```
 
 ## mobile-mcp 操作
@@ -45,7 +46,7 @@ claude mcp add-json -s user mobile-mcp '{"type":"stdio","command":"cmd","args":[
   3. 密码框里广播不生效，改 `adb shell input text <ASCII>`；核对只比长度和是否一致，不在对话里显示内容。
   4. ADB Keyboard 键盘不可见但仍占位，会挡住下方元素：点页面标题等空白处收起。
   5. 密码框聚焦时切回 vivo 输入法会弹出系统「安全键盘」（`SecureInputMethod` 窗口）：它盖住下半屏，点下面的按钮没反应、`screencap` 也是空图。先按一次返回键收起，再点。
-  6. 用完必须 `adb shell ime set com.baidu.input_vivo/.ImeVivoService` 切回，否则 PJ 手机上没键盘。
+  6. 用完必须切回默认输入法（iQOO Neo5：`adb shell ime set com.baidu.input_vivo/.ImeVivoService`；vivo X300 Pro：`adb shell ime set com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService`），否则 PJ 手机上没键盘。
 
 ## Mika
 
