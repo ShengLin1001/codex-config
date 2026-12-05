@@ -76,7 +76,7 @@ python $helper import-ris --file <new-items.ris> --yes
 ```
 
    没有星级写 `- 星级：无`。
-6. 按全局规则用 WordCraft（`D:\software\office\ArtCraft\WordCraft\wordcraft.exe`）打开确认文档（无 WordCraft 时用 `code -r <文件>`），并告诉用户路径。等用户改完并明确确认后再进入第 4 步。写库前重新读取该文件，以每节的 `星级` 和 `Extra` 两行为准，不用对话里的旧草稿。
+6. 按全局规则用 Obsidian（`D:\software\office\Obsidian\Obsidian.exe`）打开确认文档（无 Obsidian 时用 `code -r <文件>`），并告诉用户路径。等用户改完并明确确认后再进入第 4 步。写库前重新读取该文件，以每节的 `星级` 和 `Extra` 两行为准，不用对话里的旧草稿。
 
 ## 4. 写入本地数据库
 

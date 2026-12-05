@@ -9,4 +9,4 @@ description: agy 回复语气效率、中途追加消息与文件输出边界（
 - **禁止主动创建过程性 `.md`**：不主动创建报告、总结、walkthrough、README 或 artifact `.md`（即使任务复杂或多轮改动），除非用户明确要求写文档/计划/交付报告。
 - **交付物直接写文件，对话保持简短**：脚本、代码、配置、模板、数据或要打包/发人的文件直接落盘（用户说“先过目/看看”也是先写文件再审）；不在对话面板贴整份脚本或超 ~30 行的代码块，回复只给结论、关键数字、待决定项和“用途：路径”清单（不用“详见某文件”代替回答结论）。
 - **超大中间产出**：确需落盘的大表格或跨会话清单，先放会话 scratch 或先问用户要不要写进 `ai-guide/`；写完后回复仍给简明摘要，不逐段复述。
-- **审阅与展示打开**：需要用户阅读或审批的 Markdown 文件，按全局规则用 WordCraft（Windows）或 `pctypora`（zcm6，调起本机 WordCraft）打开；Windows 上经 agy 给用户弹出图片、视频或其他本地 GUI 窗口时，不要只在 `run_command` 里 `Start-Process`（`run_command` 跑在隐藏的 `exebox-*` 桌面，窗口不会出现在用户屏幕上），应经 `windows-mcp` 在真实桌面打开（GUI 程序用 `App(launch_executable)`，需可见控制台或交互弹窗的脚本用 `PowerShell` 跑 `Start-Process`）。
+- **审阅与展示打开**：需要用户阅读或审批的 Markdown 文件，按全局规则用 Obsidian（Windows）或 `pctypora`（zcm6，调起本机 Obsidian）打开；Windows 上经 agy 给用户弹出图片、视频或其他本地 GUI 窗口时，不要只在 `run_command` 里 `Start-Process`（`run_command` 跑在隐藏的 `exebox-*` 桌面，窗口不会出现在用户屏幕上），应经 `windows-mcp` 在真实桌面打开（GUI 程序用 `App(launch_executable)`，需可见控制台或交互弹窗的脚本用 `PowerShell` 跑 `Start-Process`）。
