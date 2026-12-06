@@ -13,7 +13,7 @@ description: 本机 Windows 11 工具链（OVITO/PDF/hetbuilder/PotPlayer）、m
   - 核验 `.ovito` session 用与本机 OVITO 同版本的 Python `ovito` 模块，不要起 OVITO Basic GUI 抢前台。
 - **常驻服务**：
   - **MCP**（`playwright` 8931、`windows-mcp` 8932、`mobile-mcp` 8933）由 `D:\software\ai\mcp-keeper` 独立开机自启托管（不再由浮屿托管）；MCP 异常先查 `mcp-keeper` 与对应端口监听。
-  - **浮屿**（`fuyu.exe`）常驻托管 `cc-connect`（`focusd.cc-connect`）、SSH 代理隧道与 SNTP 校时插件；隧道异常先看浮屿是否在跑。勿改本机太平洋时区。
+  - **浮屿**（`fuyu.exe`）常驻托管 `cc-connect`（`focusd.cc-connect`）、SSH 代理隧道与 SNTP 校时插件；隧道异常先看浮屿是否在跑。
 
 ## 网络、端口与代理
 - **端口冲突排查**：本地服务遇端口绑定失败时，先查动态保留段 `netsh int ipv4 show excludedportrange protocol=tcp`。
