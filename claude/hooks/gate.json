@@ -1,23 +1,43 @@
 {
-  "_comment": "PreToolUse 门。gates 按写入目标路径判，command_gates 按 shell 命令整条 glob 判（`git commit` 这类动作不写文件）。命中而 skill 未加载时拦一次，每个 skill 每会话最多一次。加新 skill 就在这里加一行。",
+  "_comment": "PreToolUse 门。gates 按写入目标路径判，content_gates 按写入/编辑内容特征判，command_gates 按 shell 命令整条 glob（忽略大小写）判，tool_gates 按工具名 glob 判。命中而 skill 未加载时拦一次，每轮上下文（每次压缩后重置）每个 skill 最多一次。",
   "gates": {
     "p-code-style": ["**/*.py", "**/*.sh", "**/*.bash", "**/*.ps1", "**/*.slurm", "**/*.sbatch"],
-    "p-plot-figure": ["**/*plot*.py", "**/*fig*.py", "**/plot/**/*.py"],
-    "p-agent-doc-writing": ["**/SKILL.md", "**/AGENTS.md", "**/CLAUDE.md", "**/.claude/rules/*.md"],
+    "p-plot-figure": ["**/plot/*.py"],
+    "p-agent-doc-writing": [
+      "**/SKILL.md", "**/AGENTS.md", "**/AGENTS_*.md", "**/CLAUDE.md", "**/GEMINI.md",
+      "**/.claude/rules/*.md", "**/.agents/rules/*.md", "**/agy/rules/*.md", "**/claude/rules/*.md"
+    ],
     "p-article-latex": ["**/*.tex"],
     "officecli": ["**/*.docx", "**/*.pptx", "**/*.xlsx"],
-    "p-hpc-workflow": ["**/*.slurm", "**/*.sbatch", "**/sub.*", "**/INCAR", "**/KPOINTS"]
+    "p-hpc-workflow": ["**/*.slurm", "**/*.sbatch", "**/INCAR", "**/KPOINTS"]
   },
-  "_comment_command": "已知误报：`git commit --amend --no-edit` 沿用原 message，本不需要 skill，但也会被拦一次。代价是一次拦截，不值得为它加否定语法。officecli 也盖住 python-pptx / python-docx / openpyxl：统计里漏调用几乎都是模型直接写 `from pptx import`；只读命令（ls *.pptx）会误拦一次。p-hpc-workflow 盖住本地经 ssh 或远端提交/运行超算作业的命令；包含 sbatch/pei_slurm_ 字样的只读命令会误拦一次。",
+  "_comment_content": "content_gates 按写入/编辑内容（edit 时顺带读磁盘原文件前 64 KB）做子串匹配，彻底解决科研脚本按物理量命名（如 annni_kappa.py、run.sh、stage_and_submit.py）时路径门禁漏报与 config.py 误报问题。",
+  "content_gates": {
+    "p-plot-figure": {
+      "files": ["**/*.py"],
+      "tokens": ["matplotlib", "mymetal.universal.plot", "seaborn"]
+    },
+    "p-hpc-workflow": {
+      "files": ["**/*.py", "**/*.sh", "**/*.bash", "**/*.slurm", "**/*.sbatch"],
+      "tokens": ["#SBATCH", "pei_slurm_", "pei_vasp_", "pei_lmp_", "nnp-train", "nnp-scaling"]
+    },
+    "officecli": {
+      "files": ["**/*.py"],
+      "tokens": ["from pptx", "import pptx", "from docx", "import docx", "openpyxl"]
+    }
+  },
+  "_comment_command": "已知误报：`git commit --amend --no-edit`、`ls *.pptx`、含 sbatch/pei_slurm_ 的只读命令或非超算 ssh 每轮上下文最多误拦 1 次；免维护集群名单、零漏拦。",
   "command_gates": {
-    "p-git-commit": ["*git commit*"],
+    "p-git-commit": ["*git commit*", "*git -C * commit*"],
     "p-article-latex": ["*xelatex*", "*pdflatex*", "*lualatex*", "*latexmk*"],
     "officecli": ["*.docx*", "*.pptx*", "*.xlsx*", "*from pptx*", "*import pptx*", "*from docx*", "*import docx*", "*openpyxl*"],
-    "p-hpc-workflow": ["*sbatch*", "*salloc*", "*pei_slurm_*", "*pei_vasp_*", "*pei_lmp_*", "*nnp-train*", "*nnp-scaling*"]
+    "p-android-phone": ["*adb *", "*adb.exe*"],
+    "p-hpc-workflow": ["*ssh *", "*ssh.exe*", "*scp *", "*rsync *", "*sbatch*", "*salloc*", "*pei_slurm_*", "*pei_vasp_*", "*pei_lmp_*", "*nnp-train*", "*nnp-scaling*"]
   },
   "_comment_tool": "tool_gates 按工具名 glob 判，管 MCP 这类既不写文件也不跑 shell 的调用。新加的工具前缀还要并进 install_hook.py 的 MATCHER，否则 hook 根本不会被调用。",
   "tool_gates": {
     "p-windows-desktop": ["mcp__windows-mcp__*"],
-    "p-android-phone": ["mcp__mobile-mcp__*"]
+    "p-android-phone": ["mcp__mobile-mcp__*"],
+    "p-edge-browser": ["mcp__playwright__*"]
   }
 }

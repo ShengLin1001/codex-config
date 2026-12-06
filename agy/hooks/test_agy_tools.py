@@ -32,7 +32,10 @@ def check_skill_gate():
         path_tmp = Path(tmp)
         lskill_root = generate_fake_skills(
             path_tmp / "skills",
-            ["p-code-style", "p-git-commit", "p-windows-desktop", "p-hpc-workflow"],
+            [
+                "p-code-style", "p-plot-figure", "p-agent-doc-writing", "p-git-commit",
+                "p-windows-desktop", "p-android-phone", "p-edge-browser", "p-hpc-workflow", "officecli",
+            ],
         )
         path_tx = path_tmp / "transcript.jsonl"
 
@@ -55,7 +58,7 @@ def check_skill_gate():
             "conversationId": "conv-1",
             "transcriptPath": str(path_tx),
             "cwd": str(path_tmp),
-            "toolCall": {"name": "write_file", "args": {"Path": "demo.py"}},
+            "toolCall": {"name": "write_file", "args": {"Path": "demo.py", "Content": "x = 1\n"}},
         }
         dict_r1 = rsg.check_tool_call(dict_p1, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
         assert dict_r1.get("decision") == "deny" and "p-code-style" in dict_r1.get("reason", ""), dict_r1
@@ -64,7 +67,8 @@ def check_skill_gate():
         dict_r2 = rsg.check_tool_call(dict_p1, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
         assert dict_r2 == {}, dict_r2
 
-        # 3. 真实 agy transcript.jsonl 格式（二次引号转义的 Windows Path）-> 必须识别为已加载并放行
+        # 3. 真实 agy transcript.jsonl 格式（二次引号转义的 Windows Path）-> 识别已加载并放行；
+        #    写入 CHECKPOINT（压缩边界）后，同会话必须重置并再次 deny！
         real_read_line = json.dumps({
             "type": "PLANNER_RESPONSE",
             "tool_calls": [
@@ -81,65 +85,109 @@ def check_skill_gate():
         dict_r3 = rsg.check_tool_call(dict_p3, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
         assert dict_r3 == {}, f"Real double-quoted transcript format must be recognized: {dict_r3}"
 
-        # 4. git commit 命令门 -> 首次 deny p-git-commit
-        dict_p4 = {
-            "conversationId": "conv-3",
-            "transcriptPath": str(path_tx),
-            "cwd": str(path_tmp),
-            "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m 'test'"}},
-        }
-        dict_r4 = rsg.check_tool_call(dict_p4, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
-        assert dict_r4.get("decision") == "deny" and "p-git-commit" in dict_r4.get("reason", ""), dict_r4
+        checkpoint_line = json.dumps({"type": "CHECKPOINT", "content": "# Resuming from a compaction"})
+        path_tx.write_text(real_read_line + "\n" + checkpoint_line + "\n", encoding="utf-8")
+        dict_r3_post = rsg.check_tool_call(dict_p3, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
+        assert dict_r3_post.get("decision") == "deny" and "p-code-style" in dict_r3_post.get("reason", ""), dict_r3_post
+        # 新轮次 c1 的第二次尝试仍走 two-try 放行
+        assert rsg.check_tool_call(dict_p3, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root) == {}
 
-        # 5. windows-mcp 任何工具（Click 与只读的 PowerShell）首次都 deny，与 Claude 侧一致
-        dict_p5_click = {
-            "conversationId": "conv-4",
-            "transcriptPath": str(path_tx),
-            "cwd": str(path_tmp),
-            "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "windows-mcp", "ToolName": "Click"}},
-        }
-        dict_r5 = rsg.check_tool_call(dict_p5_click, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
-        assert dict_r5.get("decision") == "deny" and "p-windows-desktop" in dict_r5.get("reason", ""), dict_r5
+        # 4. git commit 与 git -C <dir> commit 命令门 -> 首次 deny p-git-commit
+        for idx, git_cmd in enumerate(["git commit -m 'test'", "git -C F:/core/codex-config commit -m 'test'"]):
+            dict_p4 = {
+                "conversationId": f"conv-git-{idx}",
+                "transcriptPath": str(path_tx),
+                "cwd": str(path_tmp),
+                "toolCall": {"name": "run_command", "args": {"CommandLine": git_cmd}},
+            }
+            dict_r4 = rsg.check_tool_call(dict_p4, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
+            assert dict_r4.get("decision") == "deny" and "p-git-commit" in dict_r4.get("reason", ""), (git_cmd, dict_r4)
 
-        dict_p5_ps = {
-            "conversationId": "conv-5",
-            "transcriptPath": str(path_tx),
-            "cwd": str(path_tmp),
-            "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "windows-mcp", "ToolName": "PowerShell"}},
-        }
-        dict_r5_ps = rsg.check_tool_call(dict_p5_ps, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
-        assert dict_r5_ps.get("decision") == "deny" and "p-windows-desktop" in dict_r5_ps.get("reason", ""), dict_r5_ps
+        # 5. windows-mcp / playwright / adb 门禁验证
+        for conv, tc, expect in [
+            ("conv-w1", {"name": "call_mcp_tool", "args": {"ServerName": "windows-mcp", "ToolName": "Click"}}, "p-windows-desktop"),
+            ("conv-w2", {"name": "call_mcp_tool", "args": {"ServerName": "windows-mcp", "ToolName": "PowerShell"}}, "p-windows-desktop"),
+            ("conv-pw", {"name": "call_mcp_tool", "args": {"ServerName": "playwright", "ToolName": "browser_click"}}, "p-edge-browser"),
+            ("conv-adb", {"name": "run_command", "args": {"CommandLine": "adb devices"}}, "p-android-phone"),
+        ]:
+            dict_r = rsg.check_tool_call(
+                {"conversationId": conv, "transcriptPath": str(path_tx), "cwd": str(path_tmp), "toolCall": tc},
+                path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+            )
+            assert dict_r.get("decision") == "deny" and expect in dict_r.get("reason", ""), (conv, dict_r)
 
         # 6. 非法 args 类型 fail-open
         dict_bad = {"conversationId": "conv-6", "toolCall": {"name": "write_file", "args": "not-a-dict"}}
         assert rsg.check_tool_call(dict_bad, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root) == {}
 
-        # 7. 跨集群超算提交与输入文件 -> deny p-hpc-workflow；只读 squeue 放行；加载后放行
-        dict_p7_cmd = {
-            "conversationId": "conv-7",
+        # 7. content_gates：annni_kappa.py(matplotlib) / edit 磁盘已有绘图文件 / config.py 不误报 / draw_fig11.py(pptx)
+        dict_plot_new = {
+            "conversationId": "conv-7a",
             "transcriptPath": str(path_tx),
             "cwd": str(path_tmp),
-            "toolCall": {"name": "run_command", "args": {"CommandLine": 'ssh zcm6 "cd ~/work && pei_slurm_univ_sbatch_retry sub.vasp"'}},
+            "toolCall": {"name": "write_file", "args": {"Path": "annni_kappa.py", "Content": "import matplotlib.pyplot as plt\n"}},
         }
-        dict_r7 = rsg.check_tool_call(dict_p7_cmd, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
-        assert dict_r7.get("decision") == "deny" and "p-hpc-workflow" in dict_r7.get("reason", ""), dict_r7
+        r_plot_new = rsg.check_tool_call(dict_plot_new, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
+        assert r_plot_new.get("decision") == "deny" and "p-plot-figure" in r_plot_new.get("reason", ""), r_plot_new
 
-        dict_p7_incar = {
-            "conversationId": "conv-8",
+        path_disk_plot = path_tmp / "gsfe.py"
+        path_disk_plot.write_text("from mymetal.universal.plot.plot import my_plot\nval = 1\n", encoding="utf-8")
+        dict_plot_edit = {
+            "conversationId": "conv-7b",
             "transcriptPath": str(path_tx),
             "cwd": str(path_tmp),
-            "toolCall": {"name": "write_file", "args": {"Path": "F:/work/case1/INCAR"}},
+            "toolCall": {"name": "edit_file", "args": {"Path": str(path_disk_plot), "Target": "val = 1", "Replacement": "val = 2"}},
         }
-        dict_r7_incar = rsg.check_tool_call(dict_p7_incar, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
-        assert dict_r7_incar.get("decision") == "deny" and "p-hpc-workflow" in dict_r7_incar.get("reason", ""), dict_r7_incar
+        r_plot_edit = rsg.check_tool_call(dict_plot_edit, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
+        assert r_plot_edit.get("decision") == "deny" and "p-plot-figure" in r_plot_edit.get("reason", ""), r_plot_edit
 
-        dict_p7_sq = {
-            "conversationId": "conv-9",
+        dict_cfg = {
+            "conversationId": "conv-7c",
             "transcriptPath": str(path_tx),
             "cwd": str(path_tmp),
-            "toolCall": {"name": "run_command", "args": {"CommandLine": 'ssh zcm6 "squeue -u $USER"'}},
+            "toolCall": {"name": "write_file", "args": {"Path": "config.py", "Content": "DEBUG = True\n"}},
         }
-        assert rsg.check_tool_call(dict_p7_sq, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root) == {}
+        r_cfg = rsg.check_tool_call(dict_cfg, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
+        assert r_cfg.get("decision") == "deny" and "p-code-style" in r_cfg.get("reason", "") and "p-plot-figure" not in r_cfg.get("reason", ""), r_cfg
+
+        dict_pptx_py = {
+            "conversationId": "conv-7d",
+            "transcriptPath": str(path_tx),
+            "cwd": str(path_tmp),
+            "toolCall": {"name": "write_file", "args": {"Path": "draw_fig11.py", "Content": "from pptx import Presentation\n"}},
+        }
+        r_pptx = rsg.check_tool_call(dict_pptx_py, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
+        assert r_pptx.get("decision") == "deny" and "officecli" in r_pptx.get("reason", "") and "p-plot-figure" not in r_pptx.get("reason", ""), r_pptx
+
+        # 8. p-hpc-workflow：裸 ssh/scp/rsync、#SBATCH 脚本、Python 提交驱动脚本均命中；cat ~/.ssh/config 不误拦
+        for idx, cmd in enumerate(['ssh zcm6 "ls"', 'SSH new-hpc "sinfo"', 'scp a nc-n40:~/run/', 'rsync -az a/ b:c/']):
+            r_hpc = rsg.check_tool_call(
+                {"conversationId": f"conv-8-{idx}", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+                 "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}},
+                path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+            )
+            assert r_hpc.get("decision") == "deny" and "p-hpc-workflow" in r_hpc.get("reason", ""), (cmd, r_hpc)
+
+        r_safe_ssh = rsg.check_tool_call(
+            {"conversationId": "conv-8-safe", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "run_command", "args": {"CommandLine": "cat ~/.ssh/config"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_safe_ssh == {}, r_safe_ssh
+
+        r_run_sh = rsg.check_tool_call(
+            {"conversationId": "conv-8-sh", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "write_file", "args": {"Path": "run.sh", "Content": "#!/bin/bash\n#SBATCH -p gpu_4090\n"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_run_sh.get("decision") == "deny" and "p-hpc-workflow" in r_run_sh.get("reason", ""), r_run_sh
+
+        r_rules_doc = rsg.check_tool_call(
+            {"conversationId": "conv-8-doc", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "write_file", "args": {"Path": ".agents/rules/foo.md", "Content": "# rule\n"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_rules_doc.get("decision") == "deny" and "p-agent-doc-writing" in r_rules_doc.get("reason", ""), r_rules_doc
 
         hpc_read_line = json.dumps({
             "type": "PLANNER_RESPONSE",
@@ -148,10 +196,14 @@ def check_skill_gate():
             ],
         })
         path_tx.write_text(hpc_read_line + "\n", encoding="utf-8")
-        dict_p7_ok = dict(dict_p7_cmd, conversationId="conv-10")
-        assert rsg.check_tool_call(dict_p7_ok, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root) == {}
+        r_hpc_ok = rsg.check_tool_call(
+            {"conversationId": "conv-8-ok", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "run_command", "args": {"CommandLine": 'ssh zcm6 "sbatch sub.vasp"'}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_hpc_ok == {}, r_hpc_ok
 
-    print("✅ require_skill_agy 全部 7 项逻辑与真实 transcript 断言通过")
+    print("✅ require_skill_agy 全部 8 项逻辑、内容门禁与压缩重置断言通过")
 
 
 def check_cli_contracts():
@@ -202,10 +254,6 @@ def check_cli_contracts():
 
 def check_skill_md_injection():
     """验证 install_agy 的 disable-model-invocation 注入（保持换行符、幂等、不破坏无 frontmatter 文本）。"""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("install_agy_mod", PATH_AGY_ROOT / "install_agy.py")
-    # install_agy.py 顶层会执行 argparse，因此只抽取纯函数逻辑或通过子进程 dry_run 验证；
-    # 直接测试 generate_agy_skill_md 的源码函数体前先用正则/解析不触发顶层。
     src = (PATH_AGY_ROOT / "install_agy.py").read_text(encoding="utf-8")
     ns = {"KEY_DISABLE": "disable-model-invocation"}
     start = src.index("def generate_agy_skill_md(")
