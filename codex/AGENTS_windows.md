@@ -12,6 +12,8 @@
 
 Windows 11，bash (git-bash/MSYS)。CentOS HPC 平台上，命令缺失或版本过旧时先检查 `module avail`。
 
+在任意远程计算集群（`zcm6`、`nc-n40`、`BSCC-A8`、`nc-e`、`dghpc` 等）规划、提交、监控或后处理 Slurm/VASP/LAMMPS/n2p2/GPU 作业前，必须先加载 `p-hpc-workflow` skill（含 VASP 监控单实例、集群配额、工作流与环境避坑）。
+
 zcm6 出网走反向隧道（本地 7897 → zcm6 37897），由浮屿（`fuyu.exe`，开机自启）的内置插件「SSH 代理隧道」维持并自动重连。不要手动 `ssh zcm6-proxy`，也不要再启动旧的 `pei_ssh_univ_keep_zcm6_proxy`，会和它抢端口；外网不通时先用 `tasklist | grep -i fuyu` 确认浮屿在跑，再看 设置 → 插件 → SSH 代理隧道 里 zcm6 的状态。交互式登录由 `~/.bash_soft_env` 设好 `http_proxy`，但 `ssh zcm6 <命令>` 这类非交互调用不会加载它，需自己 `export http_proxy=http://127.0.0.1:37897 https_proxy=http://127.0.0.1:37897 HTTPS_PROXY=http://127.0.0.1:37897`，否则外网请求会静默超时而不是报错。大写 `HTTPS_PROXY` 不能省：zcm6 上 `git pull/push` 走 ssh 连 GitHub，`~/.ssh/config` 的 ProxyCommand 只读它，漏设时报 `Please make sure you have the correct access rights`，看着像权限问题。
 
 zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_soft_env` 照已有条目加一行带注释的 `export PATH=...`。不要跑会改 `~/.bashrc` 的官方安装脚本，直接下载发布包并核对 sha256。系统是 CentOS 7（glibc 2.17、内核 3.10），新版二进制可能跑不起来，优先选静态或 musl 构建，装完实测 `--version`。
@@ -58,6 +60,17 @@ Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\softwa
 - `<NN>`：当天序号，两位补零、从 `01` 起；写入前查看目标目录同日期文件，取最大序号加 1，如 `20260830-02-claude-training-set-review.md`
 - `<agent>`：产出文档的 agent 名称，如 `claude`、`codex`、`hermes`；无法归属时可省略，用 `<YYYYMMDD>-<NN>-<subject>.md`
 - `<subject>`：kebab-case 主题短语，如 `training-set-review`
+
+## 测试 / 对比目录的 README
+
+临时测试或对比时，只要在同一父目录下建了两个以上子目录（不同参数、后缀或命名习惯），就同时在父目录写 `README.md`，写明：
+
+- 目的：在比什么，对照组是哪个
+- 命名规则：每个前缀 / 后缀 / 编号的含义
+- 子目录表：目录 | 改动的参数 | 状态或结论
+- 后处理图和汇总文件的位置
+
+之后增删子目录或得出结论时同步更新；父目录已有 `README.md` 就补充，不覆盖。它是目录索引，不套用上面的交付文档命名；工作流自动生成的标准子目录（`y_dir/<subdir>`）不用另写。
 
 ## Python 环境
 

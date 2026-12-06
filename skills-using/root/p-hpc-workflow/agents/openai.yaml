@@ -1,0 +1,4 @@
+interface:
+  display_name: "P HPC Workflow"
+  short_description: "跨集群（zcm6/nc-n40/BSCC-A8/nc-e/dghpc 等）Slurm 提交、VASP 作业监控、材料计算工作流与环境避坑规范"
+  default_prompt: "Use $p-hpc-workflow before planning, submitting, monitoring, or post-processing remote HPC/Slurm/VASP/LAMMPS/n2p2/GPU compute jobs."

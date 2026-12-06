@@ -32,7 +32,7 @@ def check_skill_gate():
         path_tmp = Path(tmp)
         lskill_root = generate_fake_skills(
             path_tmp / "skills",
-            ["p-code-style", "p-git-commit", "p-windows-desktop"],
+            ["p-code-style", "p-git-commit", "p-windows-desktop", "p-hpc-workflow"],
         )
         path_tx = path_tmp / "transcript.jsonl"
 
@@ -114,7 +114,44 @@ def check_skill_gate():
         dict_bad = {"conversationId": "conv-6", "toolCall": {"name": "write_file", "args": "not-a-dict"}}
         assert rsg.check_tool_call(dict_bad, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root) == {}
 
-    print("✅ require_skill_agy 全部 6 项逻辑与真实 transcript 断言通过")
+        # 7. 跨集群超算提交与输入文件 -> deny p-hpc-workflow；只读 squeue 放行；加载后放行
+        dict_p7_cmd = {
+            "conversationId": "conv-7",
+            "transcriptPath": str(path_tx),
+            "cwd": str(path_tmp),
+            "toolCall": {"name": "run_command", "args": {"CommandLine": 'ssh zcm6 "cd ~/work && pei_slurm_univ_sbatch_retry sub.vasp"'}},
+        }
+        dict_r7 = rsg.check_tool_call(dict_p7_cmd, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
+        assert dict_r7.get("decision") == "deny" and "p-hpc-workflow" in dict_r7.get("reason", ""), dict_r7
+
+        dict_p7_incar = {
+            "conversationId": "conv-8",
+            "transcriptPath": str(path_tx),
+            "cwd": str(path_tmp),
+            "toolCall": {"name": "write_file", "args": {"Path": "F:/work/case1/INCAR"}},
+        }
+        dict_r7_incar = rsg.check_tool_call(dict_p7_incar, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
+        assert dict_r7_incar.get("decision") == "deny" and "p-hpc-workflow" in dict_r7_incar.get("reason", ""), dict_r7_incar
+
+        dict_p7_sq = {
+            "conversationId": "conv-9",
+            "transcriptPath": str(path_tx),
+            "cwd": str(path_tmp),
+            "toolCall": {"name": "run_command", "args": {"CommandLine": 'ssh zcm6 "squeue -u $USER"'}},
+        }
+        assert rsg.check_tool_call(dict_p7_sq, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root) == {}
+
+        hpc_read_line = json.dumps({
+            "type": "PLANNER_RESPONSE",
+            "tool_calls": [
+                {"name": "read_file", "args": {"Path": '"C:\\\\Users\\\\louis\\\\.gemini\\\\config\\\\skills\\\\p-hpc-workflow\\\\SKILL.md"'}}
+            ],
+        })
+        path_tx.write_text(hpc_read_line + "\n", encoding="utf-8")
+        dict_p7_ok = dict(dict_p7_cmd, conversationId="conv-10")
+        assert rsg.check_tool_call(dict_p7_ok, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root) == {}
+
+    print("✅ require_skill_agy 全部 7 项逻辑与真实 transcript 断言通过")
 
 
 def check_cli_contracts():

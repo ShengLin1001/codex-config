@@ -12,6 +12,8 @@
 
 CentOS HPC 平台上，命令缺失或版本过旧时先检查 `module avail`。
 
+在 `zcm6` 或其他远程计算集群规划、提交、监控或后处理 Slurm/VASP/LAMMPS/n2p2/GPU 作业前，必须先加载 `p-hpc-workflow` skill（含 VASP 监控单实例、70 作业上限、工作流与环境避坑）。
+
 zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_soft_env` 照已有条目加一行带注释的 `export PATH=...`。不要跑会改 `~/.bashrc` 的官方安装脚本，直接下载发布包并核对 sha256。系统是 CentOS 7（glibc 2.17、内核 3.10），新版二进制可能跑不起来，优先选静态或 musl 构建，装完实测 `--version`。
 
 `git pull/push` 走 ssh 连 GitHub，`~/.ssh/config` 的 ProxyCommand 只读大写 `HTTPS_PROXY`（交互式登录由 `~/.bash_soft_env` 设好）。报 `Please make sure you have the correct access rights` 时先查 `echo $HTTPS_PROXY`，多半是代理没设，不是权限问题。
@@ -28,36 +30,6 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 - 要在本机跑带 bash 函数的命令（如 `claude -p`），套一层 `"D:\software\dev\Git\usr\bin\bash.exe" -lc "..."`。
 
 报 `connect to host 127.0.0.1 port 38022: Connection refused` 说明 PC 关机或通道未起，告诉用户即可，不要在 zcm6 侧排查。
-
-## Slurm 作业提交
-
-账号上限：在队作业最多 70 个、总核数最多 70×128 = 8960（`sacctmgr show assoc user=$USER`）。多节点作业同样占这个上限，规划并发时按“作业数 × 每作业节点数 ≤ 70”估算。
-
-- 首选通用提交引擎 `pei_slurm_univ_submit.py`（`-list_presets` 看预设；默认只生成脚本，加 `-if_sbatch` 才提交）。它自带在队闸门（65）、去重和失败重试。工作流只建目录，提交另走它。
-- 通用引擎确实表达不了时，才直接提交现成的 `sub.*`，且用 `pei_slurm_univ_sbatch_retry sub.*` 代替裸 `sbatch`，同样受闸门保护。
-
-## 作业监控
-
-监控作业统一在 `~/mywork/monitor/<engine>/`（`vasp`、`lammps`、`n2p2` 等，每个引擎一个子目录）里提交 `sub.monitor.sh`，`slurm-*.out` 就落在同一个目录。
-
-- 每次提交 VASP 作业，等作业入队后都要确认监控在队：`squeue -u $USER -h -n sub.monitor.sh` 输出为空时，进 `~/mywork/monitor/vasp/` 用 `pei_slurm_univ_sbatch_retry sub.monitor.sh` 提交。它运行 `pei_vasp_univ_monitor_error`（`-h` 看用法），每 60 s 扫一遍本用户所有作业的 stdout，命中 `errorkeywords` 就 `scancel`；队列里只剩它自己时会自行退出，所以不能只在第一批作业时提交一次。
-- 同一时间只保留一个监控：每个监控只跳过自己的作业号，两个同时在队时会把对方当成在跑的作业，谁都不会退出。
-- 发现监控没拦住、作业报错后仍在空跑浪费机时的情况，先向用户说明报错特征和拟加入的关键词，用户同意后再改监控脚本源码，并在 `pjvasp_package` 提交。
-- 其他引擎还没有通用监控：作业开始运行后，先看 stdout 的前几步，确认正常再交差；要新写监控脚本，也先征得用户同意。
-
-## 材料计算工作流
-
-算物性（Cij、HOEC、EOS、stretch、NEB、GSFE、表面能、收敛测试等）先用已有工作流：`compgen -c | grep -E '^pei_(vasp|lmp)_run_'` 列出入口，`-h` 看用法，部分支持 `-calc vasp|lammps` 切换引擎；源码在 `~/mysoft/pei/pjvasp_package`。确需新增或扩充时，沿用同一目录布局和 `pei_vasp_run_*` / `pei_vasp_plot_*` 配对，代码按 `p-code-style`。
-
-```text
-<root>/y_full_relax/                 # 弛豫好的参考结构，各工作流的起点
-<root>/y_<workflow>/                 # 工作流目录；后处理文件和图写在这一层
-<root>/y_<workflow>/y_dir/<subdir>/  # 逐个计算子目录；提交引擎按 y_dir 发现
-```
-
-前缀：目录沿用 Binglun Yin 原仓库的 `y_`，新工作流也叫 `y_<workflow>`（如 `y_neb`、`y_hoec_energy`）；`pei_vasp_univ_post` / `pei_lmp_univ_post` 的标准文件是 `y_post_*`；新写的后处理输出一律用 `p_`（如 `p_post_*.txt`、`p_post_*.pdf`、`p_neb.dat`）。
-
-分析工作流结果前，先在 `<root>` 跑配套后处理（`pei_vasp_plot_all -<workflow>` 或对应的 `pei_vasp_plot_*`），让图和 `p_post_*` 落盘，再基于这些文件分析；汇报时附上图的路径，保证用户看到的是同一张图。没有配套后处理的工作流，补写的后处理也落到工作流目录这一层。
 
 ## 文件读写
 

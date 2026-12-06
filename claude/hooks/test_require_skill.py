@@ -12,7 +12,7 @@ PATH_TMP = Path(tempfile.mkdtemp(prefix="skillgate-test-"))
 # 假 home：gate.json 里的 skill 都算"已安装"，officecli 例外，留给用例 23 测"未装不拦"。
 PATH_HOME = PATH_TMP / "home"
 for _skill in ["p-code-style", "p-plot-figure", "p-agent-doc-writing", "p-git-commit",
-               "p-windows-desktop", "p-article-latex", "p-android-phone"]:
+               "p-windows-desktop", "p-article-latex", "p-android-phone", "p-hpc-workflow"]:
     (PATH_HOME / ".claude" / "skills" / _skill).mkdir(parents=True)
 
 
@@ -186,5 +186,24 @@ code, err = run_hook("Bash", "", "s25", command="python edit.py deck.pptx")
 assert code == 0, (code, err)
 print("✅ 未安装的 skill 不拦")
 
-print("🎉 23/23 通过")
+# 24. 远程提交超算作业（ssh zcm6 / nc-n40 sbatch / salloc / pei_slurm_*）与写 INCAR/sub.* → 拦 p-hpc-workflow
+code, err = run_hook("Bash", "", "s26", command='ssh zcm6 "cd ~/mywork && pei_slurm_univ_sbatch_retry sub.vasp"')
+assert code == 2 and "p-hpc-workflow" in err, (code, err)
+code, err = run_hook("Bash", "", "s27", command='ssh nc-n40 "salloc -p gpu_4090 --gpus=1"')
+assert code == 2 and "p-hpc-workflow" in err, (code, err)
+code, err = run_hook("Write", "F:/work/case1/INCAR", "s28")
+assert code == 2 and "p-hpc-workflow" in err, (code, err)
+code, err = run_hook("Write", "F:/work/case1/sub.monitor.sh", "s29")
+assert code == 2 and "p-hpc-workflow" in err and "p-code-style" in err, (code, err)
+print("✅ ssh 提交超算作业与写 INCAR/sub.monitor.sh 命中 p-hpc-workflow")
+
+# 25. 已加载 p-hpc-workflow 放行；只读 squeue 不误拦
+code, err = run_hook("Bash", "", "s30", command='ssh zcm6 "sbatch sub.vasp"',
+                     transcript='{"name":"Skill","input":{"skill":"p-hpc-workflow"}}\n')
+assert code == 0, (code, err)
+code, err = run_hook("Bash", "", "s31", command='ssh zcm6 "squeue -u $USER"')
+assert code == 0, (code, err)
+print("✅ p-hpc-workflow 已加载放行，只读 squeue 不误拦")
+
+print("🎉 25/25 通过")
 ### to here
