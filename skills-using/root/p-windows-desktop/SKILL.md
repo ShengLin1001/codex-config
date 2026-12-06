@@ -16,10 +16,11 @@ description: "ALWAYS invoke BEFORE the first windows-mcp call that clicks, types
 
 ## 截图规则（无头优先，有头先弹窗）
 
-- **优先无头单窗截图**：只需查看单个位于当前虚拟桌面且未最小化的窗口（即使被前台窗口遮挡）时，先经 `windows-mcp` 的 `PowerShell` 工具调用 `D:\software\ai\agent-desktop\agent-desktop.exe`（不要走 `run_command`，后者在 `exebox-*` 隔离桌面下 `EnumWindows` 会失败）：
-  1. `agent-desktop.exe list-windows` 查目标 `id`（`w-<hwnd>`）及 `minimized` 状态；
-  2. `agent-desktop.exe screenshot --window-id <id> "<PNG路径>"` 无头抓图，不抢焦点、不受遮挡，再用 `read_file` 查看。
-- **有头截图前必须桌面弹窗提醒**：目标窗口已最小化、在其他虚拟桌面（被 `DWMWA_CLOAKED` 屏蔽，`list-windows` 不可见），或需截取全屏 / 多窗口排布 / 顶部栏与桌面组件时，才改用 `windows-mcp` `Screenshot`。**在非控制期调用有头 `Screenshot` 前**，必须先经 `windows-mcp` `PowerShell` 跑置顶提醒弹窗：
+- **优先无头单窗截图**：只需查看单个未最小化的窗口（支持当前及跨虚拟桌面 `DWM_CLOAKED` 被遮挡窗口，不抢焦点、不切桌）时，经 `windows-mcp` 的 `PowerShell` 工具调用 `D:\software\ai\cua-driver\cua-driver.exe`（不要走 `agy` 的 `run_command`，后者在 `exebox-*` 沙盒里连 Named Pipe 会阻塞卡死）：
+  1. `cua-driver.exe call list_windows` 查目标窗口的 `pid` 与 `window_id`（若守护进程未在线，先跑 `D:\software\ai\mcp-keeper\start-mcp-servers.ps1 -Quiet`）；
+  2. 纯截屏传 `include_accessibility_tree:false`（跳过 UIA 树，不触发 VS Code/Electron 卡死；PowerShell 5.1 必须走 stdin 管道传 JSON，避免位置参数吃掉双引号）：
+     `'{"pid":<pid>,"window_id":<wid>,"include_accessibility_tree":false,"screenshot_out_file":"<PNG路径>"}' | cua-driver.exe call get_window_state`，再用 `read_file` 查看。
+- **有头截图前必须桌面弹窗提醒**：目标窗口已最小化（DWM 停绘返回 `0 B`）、属管理员高权限窗口（UIPI 隐身）或托盘隐藏 WebView2 窗，或需截取全屏 / 多窗口排布 / 顶部栏与桌面组件时，改用 `windows-mcp` `Screenshot`。**在非控制期调用有头 `Screenshot` 前**，必须先经 `windows-mcp` `PowerShell` 跑置顶提醒弹窗：
   `powershell -NoProfile -ExecutionPolicy Bypass -File "<本 skill 目录>/scripts/screenshot-notice.ps1" -target "<要截什么画面>"`
   弹窗告知用户即将截图内容并请先别动（默认 15 秒倒计时自动继续，用户可点「立即截图」立刻关窗截屏，或点「取消」返回退出码 `1`）。返回 `0` 再调 `Screenshot`；返回 `1` 时中止截图并询问用户。已处于蓝光接管控制期时免弹。
 
@@ -44,5 +45,5 @@ description: "ALWAYS invoke BEFORE the first windows-mcp call that clicks, types
 - `Screenshot` 截图时会隐藏 AI 光晕和提示条，截不到不代表没接管。
 - `Snapshot` 只在需要元素名称或 id 时用，而且要等第 4 步核验过、目标窗口单独在前台后再用，`region` 限定在目标矩形内。它读 UI Automation 时会让 VS Code 等 Electron 程序开启辅助功能、导出整棵元素树，曾在侦察阶段读到满屏的 VS Code，导致其主进程卡死、所有 VS Code 窗口未响应；其他窗口也会挤占它的元素名额。
 - WebView2 应用（如新版 Outlook）第一次读 UI Automation 只能拿到外壳，几秒后再读。
-- `agent-desktop.exe` 在 Windows 上仅能操作/截取当前虚拟桌面且未最小化的窗口（跨虚拟桌面窗口处于 `DWM_CLOAKED` 状态不可见）；涉及 `click` / `set-value` / `scroll` 等纯 UIA 后台语义操作时可作 `windows-mcp` 的无头补充，需要 `--headed` 物理输入时仍走 `windows-mcp` 接管流程。
+- `cua-driver.exe` 后台操控边界与安全规则：对暴露标准 UIA 树的 Win32 / WinUI 3 / Qt（如 OVITO）窗口，可经 `windows-mcp` `PowerShell` 以同一 `"session"` 标签调用 `cua-driver.exe call`（`get_window_state` → `click` / `type_text` / `set_value`）在后台操作、不抢焦点（最小化窗也可读写但截不到图）；**后台写入前必先核对 `window_title` 确认就是目标窗口**（防 Win11 记事本等自动恢复上次标签页导致静默误写敏感文件）。自绘无 UIA 窗（微信）、内部不可见的 WebView2/Tauri 窗（Clash Verge）、管理员高权限窗（Quicker，UIPI 隐身）、刚冷启动即被遮挡的全新 Chromium/Edge 窗（原生遮挡节流白屏）以及需物理键鼠的场景，仍走 `windows-mcp` 前台接管流程。
 - 演示和试验只在自己新开的窗口里做，不要在用户已打开的文件上试。

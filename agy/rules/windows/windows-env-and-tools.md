@@ -12,7 +12,7 @@ description: 本机 Windows 11 工具链（OVITO/PDF/hetbuilder/PotPlayer）、m
   - 日常与 AI 驱动浏览器已定 Edge，不再推荐换浏览器。
   - 核验 `.ovito` session 用与本机 OVITO 同版本的 Python `ovito` 模块，不要起 OVITO Basic GUI 抢前台。
 - **常驻服务**：
-  - **MCP**（`playwright` 8931、`windows-mcp` 8932、`mobile-mcp` 8933）由 `D:\software\ai\mcp-keeper` 独立开机自启托管（不再由浮屿托管）；MCP 异常先查 `mcp-keeper` 与对应端口监听。
+  - **MCP 与共享守护**（`playwright` 8931、`windows-mcp` 8932、`mobile-mcp` 8933，以及 `cua-driver` 命名管道守护）由 `D:\software\ai\mcp-keeper` 独立开机自启托管（不再由浮屿托管）；异常先查 `mcp-keeper` 日志、端口监听或 `cua-driver status`。
   - **浮屿**（`fuyu.exe`）常驻托管 `cc-connect`（`focusd.cc-connect`）、SSH 代理隧道与 SNTP 校时插件；隧道异常先看浮屿是否在跑。
 
 ## 网络、端口与代理
