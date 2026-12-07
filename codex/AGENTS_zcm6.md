@@ -45,7 +45,7 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 
 全局指令的上游是 `~/mysoft/pei/codex-config/codex/AGENTS_zcm6.md`；`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 都是指向它的软链。改全局指令直接改上游文件，不要编辑软链路径（有些工具保存时会把软链换成普通文件），改完在 `codex-config` 提交。
 
-## 交付文档命名
+## 交付文档命名与 `ai-guide/` 索引
 
 输出任何交付 / 汇总 / 修改 / 审阅 / 报告 / 任务提示词类 Markdown 文件时（不限项目，通常放在项目的 `<project-root>/ai-guide/<subdirectory>/` 目录下），文件名统一用：
 
@@ -57,6 +57,7 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 - `<NN>`：当天序号，两位补零、从 `01` 起；写入前查看目标目录同日期文件，取最大序号加 1，如 `20260830-02-claude-training-set-review.md`
 - `<agent>`：产出文档的 agent 名称，如 `claude`、`codex`、`hermes`；无法归属时可省略，用 `<YYYYMMDD>-<NN>-<subject>.md`
 - `<subject>`：kebab-case 主题短语，如 `training-set-review`
+- **本地唯一文档真源**：从 Windows 本机经 SSH 驱动远端集群产出的交付文档，一律直接落盘在对应本机项目的 `ai-guide/<subdirectory>/` 并维护 `ai-guide/README.md`；仅在远端直接开独立会话且无对应本机目录时落远端。
 
 ## 测试 / 对比目录的 README
 

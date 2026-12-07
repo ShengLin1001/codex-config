@@ -48,7 +48,7 @@ Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\softwa
 
 全局指令的上游是 `F:\core\codex-config\codex\AGENTS_windows.md`；`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 都是指向它的软链。改全局指令直接改上游文件，不要编辑软链路径（有些工具保存时会把软链换成普通文件），改完在 `codex-config` 提交。
 
-## 交付文档命名
+## 交付文档命名与 `ai-guide/` 索引
 
 输出任何交付 / 汇总 / 修改 / 审阅 / 报告 / 任务提示词类 Markdown 文件时（不限项目，通常放在项目的 `<project-root>/ai-guide/<subdirectory>/` 目录下），文件名统一用：
 
@@ -60,6 +60,8 @@ Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\softwa
 - `<NN>`：当天序号，两位补零、从 `01` 起；写入前查看目标目录同日期文件，取最大序号加 1，如 `20260830-02-claude-training-set-review.md`
 - `<agent>`：产出文档的 agent 名称，如 `claude`、`codex`、`hermes`；无法归属时可省略，用 `<YYYYMMDD>-<NN>-<subject>.md`
 - `<subject>`：kebab-case 主题短语，如 `training-set-review`
+- **本地唯一文档真源**：从 Windows 本机经 SSH 驱动远端集群产出的交付文档，一律直接落盘在对应本机项目的 `ai-guide/<subdirectory>/`，不再往远端 `ai-guide/` 写。
+- **同步维护 `ai-guide/README.md`**：每次在本机项目 `ai-guide/` 下新增、重命名或归档交付 `.md` 时，顺手更新 `ai-guide/README.md` 对应 1 行（只列子目录职责与核心 `.md` 一句话定位，不列散落临时图、数据或脚本；单子目录文档超 ~15 份时，顶层 `README.md` 只列子目录摘要与关键入口，细目下沉到该子目录内的 `README.md`）。它是目录索引，不套用上述日期命名。
 
 ## 测试 / 对比目录的 README
 
