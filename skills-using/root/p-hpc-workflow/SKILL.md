@@ -48,6 +48,7 @@ description: "ALWAYS invoke BEFORE connecting to or operating remote servers/clu
 
 - **前缀**：目录沿用 `y_`（如 `y_neb`、`y_hoec_energy`）；`pei_vasp_univ_post` / `pei_lmp_univ_post` 标准输出为 `y_post_*`；新写的后处理输出一律 `p_`（如 `p_post_*.txt`、`p_post_*.pdf`、`p_neb.dat`）。
 - **先落盘后分析**：分析结果前先在 `<root>` 跑配套后处理（`pei_vasp_plot_all -<workflow>` 或对应 `pei_vasp_plot_*`），让图和 `p_post_*` 落盘后再分析并附路径；无配套后处理时补写的脚本输出也落到工作流目录一层。
+- **跨端取数与核心图拉回**：轻量/中等统计优先由本地单脚本经非交互 `ssh` 提取轻量汇总表回本地 `ai-guide/<主题>/data/` 后本地出图（避免双份脚本漂移）；重型 Slurm 后处理留在远端 `<workdir>/slurm/` 原位跑，凡被本地报告、论文或组会作为结论依据引用的关键图与汇总表，交付收尾须 `scp` 拉回对应本地目录并改用相对路径引用。
 
 ## VASP 通用避坑
 
