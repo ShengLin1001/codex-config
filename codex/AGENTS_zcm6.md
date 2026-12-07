@@ -12,7 +12,7 @@
 
 CentOS HPC 平台上，命令缺失或版本过旧时先检查 `module avail`。
 
-在 `zcm6` 或其他远程计算集群规划、提交、监控或后处理 Slurm/VASP/LAMMPS/n2p2/GPU 作业前，必须先加载 `p-hpc-workflow` skill（含 VASP 监控单实例、70 作业上限、工作流与环境避坑）。
+在 `zcm6` 或其他远程计算集群规划、提交、监控或后处理 Slurm/VASP/LAMMPS/n2p2/GPU 作业前，必须先加载 `p-hpc-workflow` skill（含 VASP 监控单实例、集群配额、工作流与环境避坑）。
 
 zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_soft_env` 照已有条目加一行带注释的 `export PATH=...`。不要跑会改 `~/.bashrc` 的官方安装脚本，直接下载发布包并核对 sha256。系统是 CentOS 7（glibc 2.17、内核 3.10），新版二进制可能跑不起来，优先选静态或 musl 构建，装完实测 `--version`。
 
@@ -57,7 +57,9 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 - `<NN>`：当天序号，两位补零、从 `01` 起；写入前查看目标目录同日期文件，取最大序号加 1，如 `20260830-02-claude-training-set-review.md`
 - `<agent>`：产出文档的 agent 名称，如 `claude`、`codex`、`hermes`；无法归属时可省略，用 `<YYYYMMDD>-<NN>-<subject>.md`
 - `<subject>`：kebab-case 主题短语，如 `training-set-review`
-- **本地唯一文档真源**：从 Windows 本机经 SSH 驱动远端集群产出的交付文档，一律直接落盘在对应本机项目的 `ai-guide/<subdirectory>/` 并维护 `ai-guide/README.md`；仅在远端直接开独立会话且无对应本机目录时落远端。
+- **本地唯一文档真源**：从 Windows 本机经 SSH 驱动远端集群产出的交付文档，一律直接落盘在对应本机项目的 `ai-guide/<subdirectory>/`；仅在远端直接开独立会话且无对应本机目录时落远端。
+- **同步维护 `ai-guide/README.md`**：每次在项目 `ai-guide/` 下新增、重命名或归档交付 `.md` 时，顺手更新 `ai-guide/README.md` 对应 1 行（只列子目录职责与核心 `.md` 一句话定位，不列散落临时图、数据或脚本；单子目录文档超 ~15 份时，顶层 `README.md` 只列子目录摘要与关键入口，细目下沉到该子目录内的 `README.md`）。它是目录索引，不套用上述日期命名。
+- **专项分析包与资产边界**：单次专项分析的一次性脚本、轻量汇总表与报告附图随 `.md` 放 `ai-guide/<主题>/`（多文件专项建 `<YYYYMMDD>-<subject>/{scripts,data,figures}/`，统一用 `figures/` 且报告内用相对路径引用）；可复用工程代码放项目顶层 `scripts/`，论文/组会正式图沿用各项目既有图目录；原始轨迹、波函数及大型 `.npz`/`.dump`/`.dat`/`.tgz` 缓存严禁入 Git。
 
 ## 测试 / 对比目录的 README
 
