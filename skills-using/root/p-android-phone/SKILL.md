@@ -37,6 +37,7 @@ claude mcp add-json -s user mobile-mcp '{"type":"stdio","command":"cmd","args":[
 
 ## mobile-mcp 操作
 
+- 防顶部悬浮通知误触：开始操控主力机/有消息弹窗的手机前，先查 `adb shell settings get global zen_mode`，为 `0` 时开启勿扰压住横幅：`adb shell cmd notification set_dnd priority`（OriginOS 上 `settings put global heads_up_notifications_enabled 0` 会被系统静默回退无效）；结束时必须 `adb shell cmd notification set_dnd off` 恢复并核验 `zen_mode=0`。
 - 读屏用 `mobile_list_elements_on_screen`（文字 + 坐标），元素树缺信息才截图。
 - 点按取元素中心坐标，不硬编码：同一 App 不同页面布局会变。
 - 搜索优先 deeplink，免输入。拼多多已验证：`adb shell am start -a android.intent.action.VIEW -d "'pinduoduo://com.xunmeng.pinduoduo/search_result.html?search_key=<URL 编码关键词>'"`。其他 App 的 deeplink 未验证，不行就点搜索框再输入。
@@ -78,4 +79,4 @@ adb shell settings put secure enabled_accessibility_services com.wangzan101.mika
 ## 边界
 
 - 只看：不加购、不领券、不下单、不发消息、不登录新账号，这些先问 PJ。密码、验证码、付款永远交给 PJ。
-- 收尾确认：输入法已切回 vivo 输入法；没留 mobilecli 进程，`dumpsys accessibility` 的 `Bound services` 里能看到 Mika 等服务。
+- 收尾确认：若操控前开过勿扰已 `cmd notification set_dnd off`（`zen_mode=0`）；输入法已切回 vivo 输入法；没留 mobilecli 进程，`dumpsys accessibility` 的 `Bound services` 里能看到 Mika 等服务。
