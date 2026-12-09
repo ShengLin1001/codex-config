@@ -1,0 +1,22 @@
+---
+trigger: model_decision
+description: 分析、排查本机 Windows 11 的 CPU、内存、GPU、显存、提交内存（Commit）、风扇噪音或进程占用与卡顿时读。
+---
+# Windows 本机性能与资源排查口径
+
+## 1. 进程与整机内存（禁 `WorkingSet64` 累加）
+- **同口径统计**：进程级一律以 **`WorkingSetPrivate`（任务管理器「内存」列同口径）+ `Commit`（PrivateBytes / `PagedMemorySize64`）** 采样并按进程名聚合；**严禁**对 Chromium / Electron / WebView2 等多进程应用直接累加 `Get-Process` 的 `WorkingSet64`（会把 `msedge.dll` 等共享库重复计入多倍）。
+- **整机内存与 Commit**：同时汇报物理内存（已用 / 可用 / 总量）与系统 Commit（已提交 / 上限 = 物理内存 + 分页文件），并核实 `AutomaticManagedPagefile` 是否开启及分页文件实际写入量，避免把接近软上限误判为即将 OOM。
+
+## 2. GPU 与核显 UMA 显存（禁单凭 `Shared Usage` 定罪）
+- **成对采集**：同时采集 **`GPU Adapter Memory`（整机 Dedicated / Shared）** 与进程级 **`Total Committed` / `Dedicated Usage` / `Shared Usage`**；严禁单凭 `Shared Usage` 判定显存泄漏或归因系统 Commit。
+- **已知记账特征**：
+  - MyDockFinder（`Dock_64.exe`）等桌面合成/动效进程在窗口最小化与预览缓存下的账面 `Shared Usage` 可达数 GB，而真实 `Total Committed` 往往仅数十 MB；判断真实负担与泄漏必须盯 `Total Committed` 随时间的净增量。
+  - 核显 UMA 跑 Vulkan 本地推理（如 Ollama）时，`ollama ps` 自报显存约只有实际系统物理内存增量的一半（权重与映射开销约 ~2×）。
+
+## 3. CPU 与持续高负载排查
+- **双口径 + 连续采样**：按**整机占比（`CPU% / 逻辑核数`）**与**单核占比**同时呈现，至少连续采样 2–3 次（间隔 3–5 s）排除瞬态毛刺。
+- **单核持续空转**：优先排查高频轮询渲染（如 Rainmeter 带秒针/模糊皮肤）与崩溃残留的 CEF / 浏览器孤儿子进程（需按 PID 定位父进程与命令行）。
+
+## 4. 本地 AI 与虚拟化默认兜底核查
+- 排查本机资源或整体内存占用时，默认顺查一眼本地模型服务（Ollama `127.0.0.1:11434` / `ollama ps`，空闲卸载后不会出现在 Top 进程中）、WSL / VMware 虚拟机进程及 NPU 占用，避免漏报或误归因。
