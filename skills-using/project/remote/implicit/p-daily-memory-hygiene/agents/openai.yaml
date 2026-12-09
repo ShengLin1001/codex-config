@@ -1,0 +1,4 @@
+interface:
+  display_name: "P Daily Memory Hygiene"
+  short_description: "复盘、排查与维护 Windows 本机 daily-memory-hygiene 自生成记忆定时任务"
+  default_prompt: "Use $p-daily-memory-hygiene to audit the latest daily-memory-hygiene scheduled run or update its scanner/config safely."

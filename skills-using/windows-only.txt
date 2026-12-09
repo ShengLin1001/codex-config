@@ -10,3 +10,4 @@ p-vscode-zcm6-upgrade
 p-claude-toolchain-upgrade
 p-windows-desktop
 p-android-phone
+p-daily-memory-hygiene
