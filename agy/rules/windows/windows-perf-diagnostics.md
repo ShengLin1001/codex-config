@@ -20,3 +20,6 @@ description: 分析、排查本机 Windows 11 的 CPU、内存、GPU、显存、
 
 ## 4. 本地 AI 与虚拟化默认兜底核查
 - 排查本机资源或整体内存占用时，默认顺查一眼本地模型服务（Ollama `127.0.0.1:11434` / `ollama ps`，空闲卸载后不会出现在 Top 进程中）、WSL / VMware 虚拟机进程及 NPU 占用，避免漏报或误归因。
+
+## 5. 历史卡顿与峰值回溯（优先 Argus MCP）
+- 本机已常驻 Argus（`C:\Program Files\Argus\argus.exe`）并接入只读 MCP 服务器 `argus`；排查偶发卡顿、风扇起飞或短时高负载时，优先调用 `argus` 的 `get_overview`、`list_processes`、`find_history_events`、`get_history_moment`、`get_history_series` 回溯历史曲线与瞬间进程，再结合上述同口径指标深挖。
