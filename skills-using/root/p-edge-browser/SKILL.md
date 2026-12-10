@@ -28,6 +28,7 @@ description: "ALWAYS invoke BEFORE using Playwright browser MCP tools (browser_*
 
 - 读内容用 `browser_evaluate` 取 `document.body.innerText` 的目标片段，不要整页 snapshot 灌进上下文；要点击 / 填表时再用 `browser_snapshot` 拿元素 ref。
 - 自己新开的标签页用完关闭；不动用户原有标签页。
+- 及时断开调试挂载：Playwright Extension 调试器挂在浏览器上（顶部横幅「已开始调试此浏览器」）会明显拖慢 Gmail 等重型 SPA。任务结束或改由用户自己在 Edge 操作时，关闭自己接管的全部标签页以自动断开调试；若需保留页面供用户继续操作，明确提醒用户点顶部横幅「取消」解绑（不会关标签页）。
 - 点击、填表、下载可直接做；**提交不可撤回的内容**（投稿、付款、发送消息、删除）前先向用户确认。
 - 文献下载优先用 `$p-literature-download`（批量、按 DOI、带重试）；本 skill 只处理零星单篇。
 - `browser_run_code_unsafe` 的 `filename` 只能读 MCP 输出目录（`--output-dir`，本机是 `C:/Users/louis/.claude/playwright-output`）和工作目录里的文件。skill 自带的脚本先复制进输出目录，再传复制后的绝对路径，用完删掉副本。
