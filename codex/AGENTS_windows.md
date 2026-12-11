@@ -26,7 +26,7 @@ Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\softwa
 
 ## Windows 桌面操作
 
-按顺序选，前一级够用就停：命令行或 API（PowerShell、IMAP 等）→ 网页走 `p-edge-browser` → 桌面应用走 `windows-mcp`（`mcp__windows-mcp__*`，按 UI Automation 元素名称和坐标操作）→ 截图找坐标只作兜底。
+按顺序选，前一级够用就停：命令行或 API（PowerShell、IMAP 等）→ 网页在桌面 App（Antigravity App / Codex App）内优先用内置浏览器，仅内置浏览器做不到或无内置浏览器（CLI / 远程）时再走 `p-edge-browser` → 桌面应用走 `windows-mcp`（`mcp__windows-mcp__*`，按 UI Automation 元素名称和坐标操作）→ 截图找坐标只作兜底。
 
 命令行优先指不弹窗口的方式（cmdlet、注册表、API）。用 shell 打开 GUI 窗口（`Start-Process ms-settings:...`、`explorer`、`start`）或自己写 UI Automation 脚本驱动界面，同样算操作桌面：先用一句话告诉用户要打开什么，用完关掉自己开的窗口。
 

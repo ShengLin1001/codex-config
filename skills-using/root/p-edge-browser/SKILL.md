@@ -1,6 +1,6 @@
 ---
 name: p-edge-browser
-description: "ALWAYS invoke BEFORE using Playwright browser MCP tools (browser_*). Use when web fetch fails (403, empty or JS-only content, anti-bot page) or the task needs the user's real Edge: logged-in sites, clicking, form filling, downloading papers. Do NOT invoke for ordinary search or readable public pages — built-in web search/fetch come first. 触发：WebFetch 403 / 抓不到内容、网站进不去、Just a moment 验证页、过人机验证、用我的浏览器打开、登录后操作、用保存的账号密码登录、下载文献、填网页表单。"
+description: "ALWAYS invoke BEFORE using Playwright browser MCP tools (browser_*). In Antigravity App / Codex App, prefer the app's built-in browser first; use this skill only when the built-in browser cannot do the job (needs page JS/API batch eval, blocked by upload sandbox, needs an existing tab/login in user's real Edge, or running in CLI/zcm6 without a built-in browser). Do NOT invoke for ordinary search, readable public pages, or routine browsing inside an app with a built-in browser. 触发：用我的 Edge / 日常浏览器打开、复用 Edge 登录态、页内 JS 批处理、内置浏览器传不了文件、WebFetch 403、Just a moment 验证页、过人机验证、CLI 或 zcm6 远程操作浏览器。"
 ---
 
 # 真实 Edge 浏览器操作
@@ -9,9 +9,10 @@ description: "ALWAYS invoke BEFORE using Playwright browser MCP tools (browser_*
 
 按顺序升级，前一级够用就停：
 
-1. **内置网页搜索**（如 WebSearch / `search_web`）：找信息、找链接。它返回的是搜索引擎的索引摘要，**不是页面原文**；需要准确数字 / 原文时要进页面核对。第三方供应商下 WebSearch 不可用（见 `ai-guide/reports/`），直接跳到第 3 级用浏览器搜。
+1. **内置网页搜索**（如 WebSearch / `search_web`）：找信息、找链接。它返回的是搜索引擎的索引摘要，**不是页面原文**；需要准确数字 / 原文时要进页面核对。第三方供应商下 WebSearch 不可用（见 `ai-guide/reports/`），跳过本级直接用浏览器搜。
 2. **内置网页抓取**（如 WebFetch / `curl`）：读公开静态页。
-3. **本 skill（Playwright MCP 浏览器）**：静态抓取返回 403 / 空内容 / 验证页，或需要登录态、JS 渲染、点击、填表、下载。
+3. **桌面 App 内置浏览器**（Antigravity App `browser` 子代理 / Codex App `iab`）：在桌面 App 内，常规动态页浏览、点击、填表与日常操作默认优先走这一级，避免 Playwright Extension 挂载拖死 Gmail 等重型 SPA 或抢日常 Edge 焦点。
+4. **本 skill（Playwright MCP 接管日常 Edge）**：仅在第 3 级做不到或不可用时升级——需要页内 JS / 私有 API 批处理、被内置上传沙箱拦截、需直接操作/复用日常 Edge 已开的页面或登录态，或处于无内置浏览器的 CLI（`agy` / Claude Code）与 `zcm6` 远程环境。
 
 ## 连接
 
