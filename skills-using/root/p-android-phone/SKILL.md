@@ -8,7 +8,7 @@ description: "ALWAYS invoke BEFORE operating PJ's Android spare phone — adb sh
 ## 设备与连接
 
 - iQOO Neo5（V2055A），OriginOS 4 / Android 14，1080x2400，序列号 `341826557700BOO`，USB 调试已「始终允许」。
-- 主力机 vivo X300 Pro（V2502DA），OriginOS，默认输入法 `com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService`，已配对无线调试。
+- 主力机 vivo X300 Pro（V2502DA），OriginOS / Android 17，默认输入法 `com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService`，已配对无线调试并安装官方 `senzhk/ADBKeyBoard v2.5-dev`（支持 `ADB_INPUT_B64` 中文输入）。
 - adb 用 `D:/software/dev/android-sdk/platform-tools/adb.exe`（`ANDROID_HOME=D:/software/dev/android-sdk`）；PATH 上 vivo pcsuite 自带的 adb 不要用。在 agy `run_command` 下跑 `adb start-server` 会随沙箱退出被回收，需经 `windows-mcp` 在独立进程树拉起。Git Bash 里先 `export MSYS_NO_PATHCONV=1`，否则 `/sdcard` 会被改写成 Windows 路径。
 - `offline`：先 `adb kill-server && adb start-server`，别用 `adb reconnect`（会让设备直接从列表消失）。
 - `adb devices` 为空：电脑报 `Device Descriptor Request Failed` 是 USB 层没连上，请 PJ 检查数据线和 USB 口（换口解决过描述符失败），再查 vivo 办公套件的 vivoSyncService、vivoesService 是否在跑——它们抢 adb 接口，已改成手动启动，别打开 vivo 办公套件。`unauthorized` 请 PJ 在手机上允许并勾「始终允许」。
@@ -37,11 +37,11 @@ claude mcp add-json -s user mobile-mcp '{"type":"stdio","command":"cmd","args":[
 
 ## mobile-mcp 操作
 
-- 防顶部悬浮通知误触：开始操控主力机/有消息弹窗的手机前，先查 `adb shell settings get global zen_mode`，为 `0` 时开启完全勿扰压住横幅：`adb shell cmd notification set_dnd none`（`zen_mode=2`；`set_dnd priority`/`zen_mode=1` 会放行微信等优先白名单横幅，OriginOS 上 `settings put global heads_up_notifications_enabled 0` 亦会被系统静默回退无效）；结束时必须 `adb shell cmd notification set_dnd off` 恢复并核验 `zen_mode=0`。
+- 防顶部悬浮通知误触：优先用无消息弹窗的备用机 iQOO Neo5；操控主力机（vivo X300 Pro / OriginOS）时，**实测 `adb shell cmd notification set_dnd none`（`zen_mode=2`）与 `settings put global heads_up_notifications_enabled 0` 均拦不住亮屏状态下的微信/抖音顶部悬浮横幅**（仅可压住部分普通通知）。点击屏幕顶部区域（如搜索栏）前务必先复核元素树/当前前台包名，发现切入微信等外部 App 立即停手不继续输入，必要时请 PJ 手动暂时静默或接管；若操控前开过勿扰，结束时仍须 `adb shell cmd notification set_dnd off` 恢复并核验 `zen_mode=0`。
 - 读屏用 `mobile_list_elements_on_screen`（文字 + 坐标），元素树缺信息才截图。
 - 点按取元素中心坐标，不硬编码：同一 App 不同页面布局会变。
 - 搜索优先 deeplink，免输入。拼多多已验证：`adb shell am start -a android.intent.action.VIEW -d "'pinduoduo://com.xunmeng.pinduoduo/search_result.html?search_key=<URL 编码关键词>'"`。其他 App 的 deeplink 未验证，不行就点搜索框再输入。
-- 输入文字：`mobile_type_keys` 在这台机上中文必失败（`setPrimaryClip ... got null`），PJ 的 vivo 输入法还会把英文转成中文候选。改用 ADB Keyboard：
+- 输入文字：`mobile_type_keys` / `mobile_clipboard` 在两台机（含 vivo X300 Pro Android 17）上中文必失败（`setPrimaryClip ... got null`），PJ 的 vivo 输入法还会把英文转成中文候选。两台机均已装 ADB Keyboard（vivo X300 Pro 为 `v2.5-dev`），改用：
   1. `adb shell ime set com.android.adbkeyboard/.AdbIME`
   2. `adb shell am broadcast -a ADB_CLEAR_TEXT`，再 `adb shell am broadcast -a ADB_INPUT_B64 --es msg <UTF-8 的 base64>`
   3. 密码框里广播不生效，改 `adb shell input text <ASCII>`；核对只比长度和是否一致，不在对话里显示内容。
