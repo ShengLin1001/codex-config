@@ -17,6 +17,7 @@
 - **Intel MPI**（VASP、自编 `hdnnp lmp`）：用 `srun -n N`。
 - **OpenMPI 2.0.4**（`nnp-scaling` / `nnp-train`）：必须用 `mpirun -np N`（用 `srun` 会起 N 个互不相识的串行进程且不报错；单 rank 可用 `srun -N1 -n1 --exact`）。
 - `srun` 用 `-n` 不用 `-np`。
+- **LOBSTER（`lobster-5.1.1`，OpenMP 非 MPI）**：严禁用 `srun -n N` 启动（会拉起 N 个独立进程同时写同一 `lobsterout` 导致输出重复 N 遍）；须不加 `srun`、单进程设 `OMP_NUM_THREADS=4`（或所需线程数）直接运行 `lobster-5.1.1`。
 
 ## 非交互 SSH、Python、Git、代理与 LAMMPS+NNP
 
