@@ -981,6 +981,34 @@ def add_inline_figure(doc: Document, path_img: Path) -> None:
     run.add_picture(str(path_img), width=Cm(target_w_cm))
 
 
+def add_reviewer_quote_paragraphs(
+    doc: Document,
+    quote_html: str,
+    keep_with_next_last: bool = True,
+    keep_together_all: bool = False,
+    keep_diff_red: bool = False,
+) -> None:
+    """Split <br> inside reviewer quotes into distinct paragraphs to avoid justified soft-break stretching."""
+    # Unwrap outer <span style="color:#2F5496"><i>...</i></span> if present so each paragraph is self-contained
+    m_wrap = re.match(r'^<span style="color:#2F5496"><i>(.*)</i></span>$', quote_html.strip(), flags=re.S)
+    if m_wrap:
+        lparts = [p.strip() for p in re.split(r"<br\s*/?>\s*\r?\n?", m_wrap.group(1)) if p.strip()]
+        lwraps = [f'<span style="color:#2F5496"><i>{p}</i></span>' for p in lparts]
+    else:
+        lwraps = [quote_html.strip()]
+
+    for pidx, part_html in enumerate(lwraps):
+        is_last = pidx == len(lwraps) - 1
+        p = doc.add_paragraph()
+        configure_paragraph(
+            p,
+            align=WD_ALIGN_PARAGRAPH.JUSTIFY,
+            keep_with_next=(keep_with_next_last if is_last else True),
+            keep_together=keep_together_all,
+        )
+        append_rich_text(p, part_html, keep_diff_red=keep_diff_red)
+
+
 def build_word_rl(
     path_md: Path,
     path_out: Path,
@@ -1049,9 +1077,13 @@ def build_word_rl(
         emit_safe_text(p_rev, rev["heading"], color=RGB_BLACK, bold=True, underline=True)
 
         if rev["general_comment"]:
-            p_gc = doc.add_paragraph()
-            configure_paragraph(p_gc, align=WD_ALIGN_PARAGRAPH.JUSTIFY)
-            append_rich_text(p_gc, rev["general_comment"], keep_diff_red=keep_diff_red)
+            add_reviewer_quote_paragraphs(
+                doc,
+                rev["general_comment"],
+                keep_with_next_last=bool(rev["general_thanks"]),
+                keep_together_all=False,
+                keep_diff_red=keep_diff_red,
+            )
 
         if rev["general_thanks"]:
             p_gt = doc.add_paragraph()
@@ -1066,12 +1098,16 @@ def build_word_rl(
             if item_idx > 0:
                 doc.add_paragraph()
 
-            # Reviewer question verbatim (always included!)
-            p_q = doc.add_paragraph()
-            configure_paragraph(p_q, align=WD_ALIGN_PARAGRAPH.JUSTIFY, keep_with_next=True)
-            append_rich_text(p_q, item["question"], keep_diff_red=keep_diff_red)
-
             include_resp = (set_include is None) or (item_id in set_include)
+
+            # Reviewer question verbatim (split <br> into real paragraphs so justify never stretches lines)
+            add_reviewer_quote_paragraphs(
+                doc,
+                item["question"],
+                keep_with_next_last=True,
+                keep_together_all=(not include_resp),
+                keep_diff_red=keep_diff_red,
+            )
             if not include_resp:
                 n_blank += 1
                 p_blank = doc.add_paragraph()
@@ -1081,7 +1117,9 @@ def build_word_rl(
 
             n_filled += 1
             seen_first_resp_para = False
-            for blk in item["response_blocks"]:
+            lresp_blks = item["response_blocks"]
+            for bidx, blk in enumerate(lresp_blks):
+                nxt_is_quote = (bidx + 1 < len(lresp_blks)) and lresp_blks[bidx + 1].startswith("> ")
                 m_img = re.match(r"^!\[([^\]]+)\]\(([^)]+)\)$", blk)
                 if m_img:
                     path_img = (path_md.parent / m_img.group(2)).resolve()
@@ -1109,6 +1147,7 @@ def build_word_rl(
                         p_cl,
                         align=WD_ALIGN_PARAGRAPH.JUSTIFY,
                         first_line_cm=FIRST_LINE_INDENT_CM,
+                        keep_with_next=nxt_is_quote,
                     )
                     append_rich_text(p_cl, blk, keep_diff_red=True, is_closing_line=True)
                     continue
@@ -1123,7 +1162,7 @@ def build_word_rl(
                         left_indent_cm=FIRST_LINE_INDENT_CM,
                         space_before_pt=4.0,
                         space_after_pt=4.0,
-                        keep_together=True,
+                        keep_together=False,
                     )
                     add_left_accent_border(p_qt, hex_color="0070C0")
                     append_rich_text(p_qt, quote_text, keep_diff_red=keep_diff_red)

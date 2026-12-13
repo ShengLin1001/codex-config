@@ -81,6 +81,17 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
             if kn is None:
                 n_img_missing_kn += len(linline)
 
+    # Check for justified soft line breaks (<w:br/> without type="page") which stretch words
+    n_soft_br_justify = 0
+    for p in root.findall(".//w:p", NS):
+        ppr = p.find("w:pPr", NS)
+        jc = ppr.find("w:jc", NS) if ppr is not None else None
+        is_just = jc is not None and jc.attrib.get(f"{{{NS['w']}}}val") == "both"
+        if is_just:
+            for br in p.findall(".//w:br", NS):
+                if br.attrib.get(f"{{{NS['w']}}}type") != "page":
+                    n_soft_br_justify += 1
+
     # Check page setup
     sectpr = root.find(".//w:sectPr", NS)
     pg_ok = False
@@ -101,6 +112,7 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         "latex_remnants": len(llatex_hits),
         "images": n_img,
         "images_missing_keepNext": n_img_missing_kn,
+        "soft_br_in_justify": n_soft_br_justify,
         "a4_page_ok": int(pg_ok),
         "footer_page_ok": int(has_page_field),
     }
@@ -110,6 +122,7 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         ("Zero <w:position> fake sub/sup", dict_stats["w_position"] == 0, str(dict_stats["w_position"])),
         ("Zero Unicode sub/sup chars", dict_stats["unicode_subsup"] == 0, str(luni_hits[:5])),
         ("Zero LaTeX/HTML/comment remnants", dict_stats["latex_remnants"] == 0, str(llatex_hits[:8])),
+        ("Zero soft <w:br/> in justify paras", dict_stats["soft_br_in_justify"] == 0, str(n_soft_br_justify)),
         ("All inline images have keepNext", dict_stats["images_missing_keepNext"] == 0, f"{n_img - n_img_missing_kn}/{n_img}"),
         ("A4 portrait page setup", pg_ok, str(pg_ok)),
         ("Footer PAGE field present", has_page_field, str(has_page_field)),
