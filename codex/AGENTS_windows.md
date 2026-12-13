@@ -83,17 +83,3 @@ Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\softwa
 - pip：`~/mysoft/env/pyenv/pyforai/Scripts/pip`
 
 在 ~/.bashrc 或者 ~/.bash_soft_env 中预先定义的 alias `aipy` (alias `codexpy`), `dft`, `tem`, `scanscipy` 可以快速切换到对应的虚拟环境。
-
-<!-- fuyu: reply marker v5 -->
-## Reply status marker (added by Fuyu)
-
-End every reply with one extra line that holds only one of these characters, so Fuyu can show what this session is waiting for:
-
-- `↩` the next step is the user's: you asked a question, offered options or a next step ("want me to…?"), asked them to do something and tell you, or need their decision, approval or input
-- `⋯` nothing is needed from the user yet: you ended the turn only to wait for a background task you started (a background command, a subagent, a monitor, a scheduled wake-up) that will wake you
-- `✓` the work the user asked for is finished, nothing is left for them to answer or decide, and nothing you started is still running
-
-When more than one fits, `↩` wins over `⋯`, and `⋯` over `✓`. When unsure, use `↩`.
-
-Write the character alone on the last line, without backticks, and nothing after it. To stop, switch off "Reply status marker" in Fuyu's Settings → AI Agent, which removes this section.
-<!-- /fuyu: reply marker -->

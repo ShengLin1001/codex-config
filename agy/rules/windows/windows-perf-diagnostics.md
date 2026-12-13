@@ -23,3 +23,4 @@ description: 分析、排查本机 Windows 11 的 CPU、内存、GPU、显存、
 
 ## 5. 历史卡顿与峰值回溯（优先 Argus MCP）
 - 本机已常驻 Argus（`C:\Program Files\Argus\argus.exe`）并接入只读 MCP 服务器 `argus`；排查偶发卡顿、风扇起飞或短时高负载时，优先调用 `argus` 的 `get_overview`、`list_processes`、`find_history_events`、`get_history_moment`、`get_history_series` 回溯历史曲线与瞬间进程，再结合上述同口径指标深挖。
+- **本地风扇哨兵与 `deja-vu` 写盘核查（2026-12-12 起）**：持续风扇高噪或内核态 CPU（`cpuKernel`）异常飙升时，先查看本地 1 分钟哨兵 `FanNoiseWatchdog` 落盘报告（`~/.cache/sys-ops/fan-alerts/`，由 `f:\scratch\sys_ops\scripts\fan_noise_watchdog.py` 产出）并核查 `deja-vu` 是否存在高频写盘自激（`~/.config/deja/policy.json` 保持 `auto_index: false`，由 30 分钟计划任务 `DejaPeriodicIndex` 离线刷盘；`~/.config/deja/exclude` 保持排除 `harness:opencode`）。

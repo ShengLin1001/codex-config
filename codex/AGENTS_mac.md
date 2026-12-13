@@ -18,11 +18,14 @@ macOS（Apple Silicon，zsh）。非交互 SSH 依赖 `~/.zshenv` 注入 `/opt/h
 
 网页操作在桌面 App（Antigravity App / Codex App）内优先用内置浏览器，仅内置浏览器做不到或无内置浏览器（CLI / 远程）时再走 `p-edge-browser`。
 
-## 软件安装与空间边界
+## 软件安装与目录组织
 
-本机为 256 GB SSD，装软件与建环境默认控制体积：CLI 与桌面 App 优先用 Homebrew（`/opt/homebrew`、`/Applications`），Python 环境优先用 `uv`；大型冷数据、MD 轨迹与全量 Zotero PDF 留在 Windows，不往本机整库复制。
+本机为 256 GB SSD，控制体积（大型冷数据、MD 轨迹与全量 Zotero PDF 留在 Windows，不整库复制），并按「成品软件 vs 源码仓库」严格分层：
 
-下载官方发布包时核对 sha256；从非 App Store 安装的开源 `.app` 若触发 Gatekeeper 隔离提示，清 `com.apple.quarantine` 后再验证版本。
+- **桌面 App**：一律装 `/Applications/`（优先 `brew install --cask`，对全用户生效）；官方发布包核对 sha256，非 App Store 开源 `.app` 若遇隔离提示清 `com.apple.quarantine` 后验版本。
+- **成品 CLI**：统一入口仅留 `/opt/homebrew/bin`（Homebrew）与 `~/.local/bin`（单文件直放，多文件便携包本体放 `~/.local/share/<name>` 并软链入口到 `~/.local/bin`），严禁逐软件追加 `PATH` 或新建 `~/mysoft`。
+- **Python 环境**：用 `uv` 建在 `~/.local/share/venvs/`（或项目内 `.venv`）。
+- **需调试、改代码或 Git 管理的仓库**：全放可见的 `~/workspaces/`（全小写，对齐 Windows `F:\`：`core/` 核心配置与基础库、`research/{projects,ref-notes}` 科研课题与文献笔记、`forks/{modified,upstream}` 二次开发与上游源码、`my-tools/` 自建工具、`scratch/` 运维与临时实验），不藏进 `~/.config` 或 `~/.local`。
 
 ## 文件读写
 
@@ -36,9 +39,9 @@ macOS（Apple Silicon，zsh）。非交互 SSH 依赖 `~/.zshenv` 注入 `/opt/h
 
 自生成的 skill 只保留关键步骤、触发条件、核心命令和陷阱，不记录详细工作进度或一次性修复日志。
 
-用户级 skill 的上游是 `~/core/codex-config/skills-using/`；`~/.claude/skills`、`~/.agents/skills`、`~/.gemini/config/skills` 只是安装副本，重装即覆盖。改 skill 先改上游，再同步到安装副本。
+用户级 skill 的上游是 `~/workspaces/core/codex-config/skills-using/`；`~/.claude/skills`、`~/.agents/skills`、`~/.gemini/config/skills` 只是安装副本，重装即覆盖。改 skill 先改上游，再同步到安装副本。
 
-全局指令的上游是 `~/core/codex-config/codex/AGENTS_mac.md`；`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 都是指向它的软链。改全局指令直接改上游文件，不要编辑软链路径，改完在 `codex-config` 提交。
+全局指令的上游是 `~/workspaces/core/codex-config/codex/AGENTS_mac.md`；`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 都是指向它的软链。改全局指令直接改上游文件，不要编辑软链路径，改完在 `codex-config` 提交。
 
 ## 交付文档命名与 `ai-guide/` 索引
 
@@ -60,7 +63,7 @@ macOS（Apple Silicon，zsh）。非交互 SSH 依赖 `~/.zshenv` 注入 `/opt/h
 
 优先使用 `uv` 管理 Python 解释器与隔离虚拟环境；默认通用虚拟环境路径：
 
-- Python：`~/mysoft/env/pyenv/pyforai/bin/python`
-- pip：`uv pip --python ~/mysoft/env/pyenv/pyforai/bin/python`
+- Python：`~/.local/share/venvs/pyforai/bin/python`
+- pip：`uv pip --python ~/.local/share/venvs/pyforai/bin/python`
 
 `~/.zshrc` 中提供 `aipy`（alias `codexpy`）快捷激活；独立新项目可直接使用 `uv venv` / `uv run`。
