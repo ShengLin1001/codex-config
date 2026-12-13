@@ -4,4 +4,4 @@ interface:
   default_prompt: "Use $p-article-polishing to structure or polish this academic text: outline first if the structure is in play, then polish language without changing scientific meaning."
 
 policy:
-  allow_implicit_invocation: false
+  allow_implicit_invocation: true

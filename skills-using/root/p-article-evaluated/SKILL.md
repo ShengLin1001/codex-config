@@ -1,6 +1,6 @@
 ---
 name: p-article-evaluated
-description: "Use ONLY when the user explicitly asks to diagnose or review an academic manuscript's argument, structure, or language. Diagnoses only — NEVER rewrites; rewriting goes to p-article-polishing. Do NOT invoke for code review, or for a polishing request. 触发：审稿前自检、评估这篇论文、看看论证站不站得住、只评不改、Not assessable。"
+description: "Use when diagnosing or reviewing an academic manuscript's argument, structure, or language before submission. Diagnoses only — NEVER rewrites; rewriting goes to p-article-polishing. Do NOT invoke for code review, or for a polishing request. 触发：审稿前自检、评估这篇论文、看看论证站不站得住、只评不改、Not assessable。"
 ---
 
 # P Article Evaluated
@@ -11,7 +11,7 @@ description: "Use ONLY when the user explicitly asks to diagnose or review an ac
 
 ## 触发条件
 
-只在用户显式调用时执行：Claude Code 输入 `/p-article-evaluated`，Codex 写 `$p-article-evaluated`。
+支持按场景隐式触发，也可由用户显式调用（Claude Code / agy 输入 `/p-article-evaluated`，Codex 写 `$p-article-evaluated`）。
 要求改写或润色（交给 p-article-polishing）、代码审查，不走本流程。
 
 ## 边界

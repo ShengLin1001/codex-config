@@ -1,6 +1,6 @@
 ---
 name: p-article-polishing
-description: "Use ONLY when the user explicitly asks to plan, restructure, polish, or translate Chinese-to-English an academic manuscript. Do NOT invoke for a diagnosis-only request (that is p-article-evaluated), or for non-academic prose. 触发：写或改英文论文、定 outline、重排结构、润色措辞、帮我写 Discussion、中文稿改成英文、写图注或题目。"
+description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or translating Chinese-to-English an academic manuscript, section, abstract, title, or figure caption. Do NOT invoke for a diagnosis-only request (that is p-article-evaluated), for a journal Response Letter (p-response-letter), or for non-academic prose. 触发：写或改英文论文、定 outline、重排结构、润色措辞、帮我写 Discussion、中文稿改成英文、写图注或题目。"
 ---
 
 # P Article Polishing
@@ -11,8 +11,8 @@ description: "Use ONLY when the user explicitly asks to plan, restructure, polis
 
 ## 触发条件
 
-只在用户显式调用时执行：Claude Code 输入 `/p-article-polishing`，Codex 写 `$p-article-polishing`。
-只要诊断不要改写（交给 p-article-evaluated）、非学术文字，不走本流程。
+支持按场景隐式触发，也可由用户显式调用（Claude Code / agy 输入 `/p-article-polishing`，Codex 写 `$p-article-polishing`）。
+只要诊断不要改写（交给 p-article-evaluated）、审稿回复信（交给 p-response-letter）或非学术文字，不走本流程。
 
 ## 选择入口
 

@@ -1,13 +1,13 @@
 ---
 name: p-research-diagram
-description: "Use ONLY when the user explicitly asks to draw or restyle a 技术路线图 / 研究框架图 / 科研架构图 / 机理示意图 with this skill, as an editable .pptx for 开题报告、国自然或基金申请书、学位论文、汇报 PPT. Do NOT invoke on your own, for data plots (p-plot-figure), or for whole slide decks (p-ppt-academic). 触发：/p-research-diagram、$p-research-diagram、用 p-research-diagram 画技术路线图 / 研究框架图、用这个 skill 改 pptx 里的路线图。"
+description: "Use when drawing or restyling a 技术路线图 / 研究框架图 / 科研架构图 / 机理示意图 as an editable .pptx for 开题报告、国自然或基金申请书、学位论文、汇报 PPT. Do NOT invoke for data plots (p-plot-figure) or whole slide decks (p-ppt-academic). 触发：画技术路线图 / 研究框架图 / 科研架构图、改 pptx 里的路线图、/p-research-diagram、$p-research-diagram。"
 ---
 
 # 科研架构图 / 技术路线图
 
 ## 触发条件
 
-只在用户显式调用时执行：Claude Code 输入 `/p-research-diagram`，Codex 写 `$p-research-diagram`。
+支持按场景隐式触发，也可由用户显式调用（Claude Code / agy 输入 `/p-research-diagram`，Codex 写 `$p-research-diagram`）。
 依赖 PowerPoint（COM 导出 PNG）和 officecli，仅 Windows。
 
 产物是一份 `.pptx`（唯一源文件，全是 PowerPoint 原生形状加示意图，用户可以直接拖动、改字），

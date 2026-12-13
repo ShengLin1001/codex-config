@@ -1,6 +1,6 @@
 ---
 name: p-ppt-academic
-description: "Use ONLY when the user explicitly asks to build, edit, or review an academic .pptx deck with this skill — thesis defense, 组会汇报, 开题/中期, 项目答辩, 会议/论坛报告. Do NOT invoke on your own just because a .pptx is involved or for non-academic slides. 触发：/p-ppt-academic、$p-ppt-academic、用 p-ppt-academic 做答辩/组会/论坛 PPT、按浙大力学所模板出 PPT、用这个 skill 改汇报 PPT 的某页。配合 p-code-style 写脚本。"
+description: "Use when building, editing, or reviewing an academic .pptx presentation deck — thesis defense, 组会汇报, 开题/中期, 项目答辩, 会议/论坛报告. Do NOT invoke for single paper-figure PPTX assembly (p-plot-figure) or non-academic slides. 触发：做答辩/组会/开题/论坛 PPT、按浙大力学所模板出 PPT、改汇报 PPT 的某页、/p-ppt-academic、$p-ppt-academic。配合 p-code-style 写脚本。"
 ---
 
 # P Academic PPT
@@ -10,8 +10,8 @@ description: "Use ONLY when the user explicitly asks to build, edit, or review a
 
 ## 触发条件
 
-只在用户显式调用时执行：Claude Code 输入 `/p-ppt-academic`，Codex 写 `$p-ppt-academic`。
-单纯读取或转换 .pptx、非学术用途的幻灯片，不走本流程。
+支持按场景隐式触发，也可由用户显式调用（Claude Code / agy 输入 `/p-ppt-academic`，Codex 写 `$p-ppt-academic`）。
+单纯读取或转换 .pptx、论文插图拼版（交给 `p-plot-figure`）或非学术用途幻灯片，不走本流程。
 
 **从零做新 deck 走全流程（§1–§7）。** 改已有 deck 时跳过克隆，直接用 officecli 改（§4、§6），
 改完仍过 §5 质检门。审阅或只做美化时，用 §5 质检门 + §3 单页法则当清单。
