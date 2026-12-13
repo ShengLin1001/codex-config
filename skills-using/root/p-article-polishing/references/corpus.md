@@ -11,12 +11,28 @@
 | `01-1597741298-837123.pdf` | *Ultrahard carbon film from epitaxial two-layer graphene*, Nature Nanotechnology, `10.1038/s41565-017-0023-9` | 紧凑摘要、定量结果、实验与计算互证、机理因果 |
 | `01-1597741336-837125.pdf` | *Elastic coupling between layers in two-dimensional materials*, Nature Materials, `10.1038/nmat4322` | 已知—未知对照、方法引入、谨慎解释、参数敏感性 |
 | `01-1606899164-840005.pdf` | *Band Engineering of Large-Twist-Angle Graphene/h-BN Moiré Superlattices with Pressure*, Physical Review Letters, `10.1103/PhysRevLett.125.226403` | Letter 体例、方法推进、理论确认实验 |
-| `1-s2.0-S1359645426001060-main.pdf` | *FCC-HCP phase transition in ultrathin gold films: A first-principles investigation*, Acta Materialia 308 (2026) 122000, `10.1016/j.actamat.2026.122000` | 本组接收稿；方法验证、主结果组织、Discussion 与结论 |
-| `s41467-025-56047-x.pdf` | *Challenging the ideal strength limit in single-crystalline gold nanoflakes through phase engineering*, Nature Communications, `10.1038/s41467-025-56047-x` | 实验—理论联合论证、比较、图文对应、有边界的意义 |
+| `1-s2.0-S1359645426001060-main.pdf` | *FCC-HCP phase transition in ultrathin gold films: A first-principles investigation*, Acta Materialia 308 (2026) 122000, `10.1016/j.actamat.2026.122000` | 本组接收稿（高扬）；方法验证、主结果组织、Discussion 与结论 |
+| `s41467-025-56047-x.pdf` | *Challenging the ideal strength limit in single-crystalline gold nanoflakes through phase engineering*, Nature Communications, `10.1038/s41467-025-56047-x` | 本组接收稿（高扬）；实验—理论联合论证、比较、图文对应、有边界的意义 |
 
-元数据已于 2026-07-25 从本地 PDF 核对。
+### Zotero 补充语料（本地只读，2026-12-12 核验）
 
-五篇集中在材料科学、凝聚态物理和第一性原理计算。SKILL.md 的四条自检是跨学科通用的论证要求，但本表达库的用词和章节习惯属于这个方向，不要当成综述、临床、方法学等稿型的依据。
+以下 5 篇论文直接存放在本机 Zotero（`F:\data\zotero\storage\`，不重复拷入 `ref/`），作按需查阅的出处索引：
+
+| Zotero 目录键 | 论文与来源 | 查阅用途 |
+|---|---|---|
+| `XQRNZVQ7` | Z. Wu & W.A. Curtin, *The origins of high hardening and low ductility in magnesium*, Nature 526 (2015), `10.1038/nature15364` | 核对如何点名已排查的外因，以及如何限定排除范围（对应 [language.md](language.md#比较对照与逐项对应)） |
+| `JFCS37MK` | X. Liu & W.A. Curtin, *Atomistic simulations reveal strength reductions due to short-range order in alloys*, Acta Materialia 263 (2024) 119471, `10.1016/j.actamat.2023.119471` | 核对理论与模拟的比较口径及 0 K 结果的适用范围（对应 [language.md](language.md#表达不确定性与限制)） |
+| `49L5Q34L` | P.P.P.O. Borges, R.O. Ritchie & M. Asta, *Electronic descriptors for dislocation deformation behavior and intrinsic ductility in bcc high-entropy alloys*, Science Advances 10 (2024) eadp7670, `10.1126/sciadv.adp7670` | 核对如何点名电子描述符与对应的力学量（对应 [language.md](language.md#解释机理与因果)） |
+| `HCHSW5FG` | D. Liu, ..., A.M. Minor, E.P. George & R.O. Ritchie, *Exceptional fracture toughness of CrCoNi-based medium- and high-entropy alloys at 20 kelvin*, Science 378 (2022) 978–983, `10.1126/science.abp8070` | 核对多机制归因如何落到逐项证据 |
+| `DHHZ9GB7` | Z. Li, ..., D. Raabe & C.C. Tasan, *Metastable high-entropy dual-phase alloys overcome the strength–ductility trade-off*, Nature 534 (2016) 227–230, `10.1038/nature17981` | 简洁短句节奏出处参考 |
+
+**作者风格分桶说明**：高扬老师本组稿件偏短句直白，可作常规简洁句法实例；合作导师尹冰轮老师稿件（如 Zotero `34KINXBB` *Acta Mater.* 2026、`BQPXMXQR` *JMPS* 2019）仅查位错力学精确术语与收敛性验证写法，不作高扬老师署名稿的默认行文节奏。
+
+**不掺模型腔词表复验口径（2026-12-12）**：[language.md](language.md#不掺模型腔) 禁用词表按原 `ref/` 五篇全文精确词形零出现统计；在新增 5 篇共 3.4 万词正文（不含参考文献）复验中，50 词有 42 词在全部 10 篇中仍为零出现，`emphasize / notably / profoundly / accurately / encompass / groundbreaking / additionally / utilization` 仅偶见 1–4 次（全词形计数，非仅句首），继续保留默认禁用以防模型滥用。
+
+元数据时点：原 5 篇于 2026-07-25 核对，Zotero 补充 5 篇于 2026-12-12 核对。
+
+十篇均集中在材料科学、金属力学、凝聚态物理和第一性原理计算。SKILL.md 的四条自检是跨学科通用的论证要求，但本表达库的用词和章节习惯属于这个方向，不要当成综述、临床、方法学等稿型的依据。
 
 ## 修改记录来源
 

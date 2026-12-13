@@ -57,8 +57,8 @@
 | 说明对象与条件 | `Measurements were carried out on X under Y.` | 方法已知，重点是对象和条件 |
 | 跨体系一致设置 | `X was employed across all geometries, maintaining Y.` | 参数需在不同模型间保持可比 |
 | 统一口径 | `Unless otherwise specified, all results refer to X.` | 后文反复使用同一方向、基准或条件 |
-| 参数敏感性 | `We tested X from A to B and used C without significant loss of accuracy.` | 参数无文献值，且其取值会影响核心结论；否则不写 |
-| 验证可靠性 | `The computed X agrees well with previous theoretical and experimental results [refs], confirming the reliability of Y.` | 有明确比较量和文献结果 |
+| 参数敏感性与稳健性 | `We tested X from A to B and used C without significant loss of accuracy.` / `The [trend] persisted as [parameter] varied from A to B (Fig. N).` | 前者用于无文献值且影响结论的参数选择；后者要求核心趋势或指标在已测扰动范围内保持并有落点 |
+| 验证与定量吻合 | `The computed X agrees well with previous theoretical and experimental results [refs], confirming the reliability of Y.` / `Theoretical predictions agree with the simulations within [difference] under [conditions].` | 报告吻合时给出比较量、条件与差值；使用 `confirm` 须有独立验证 |
 
 ## 定位图表与报告定量结果
 
@@ -96,6 +96,8 @@
 | 指定比较基准 | `Compared with X, Y exhibits Z.` | 基准明确且比较维度一致 |
 | 排除另一选择 | `X follows A rather than B.` | 数据能区分互斥路径或解释 |
 | 判断主导因素 | `X is dominant over Y under Z.` | 已分别量化两个因素的贡献 |
+| 特定外因非必要 | `X also occurs in the defect-free model under [conditions] (Fig. N).` | 只说明所指外因在给定条件下并非必要；有独立对照排除具体实验伪影时再点名该伪影 |
+| 跨体系观测对照 | `X has also been observed in Z under [conditions] [ref].` | 同一现象与比较条件一致；共享机制须另给证据 |
 | 一一对应 | `A and B correspond to X and Y, respectively.` | 项目数量和顺序完全一致 |
 
 非时间关系的对比用 `whereas` 优于含糊的 `while`。
@@ -111,6 +113,7 @@
 | 促进过程 | `X facilitates Y.` / `Y is facilitated by X.` | 降低能垒或增加可达性 |
 | 阻碍过程 | `X hinders Y.` / `Y is hindered by X.` | 抑制转变、输运或响应 |
 | 分离贡献 | `The change in X solely corresponds to the contribution from Y.` | 控制变量足以隔离单一贡献 |
+| 多机制协同 | `A and B act in concert to produce X.` | 证据能区分各机制的单独贡献与联合作用；仅同步变化时改用 `is associated with` |
 
 不要由同步变化直接写 `is due to`。只有相关性时用 `is associated with`。
 
@@ -137,6 +140,7 @@
 | 较弱候选判断 | `X might be Y.` | 证据更弱或存在多个等价解释 |
 | 防止过度解释 | `The agreement might be only a coincidence.` | 数值吻合但变量并非严格对应 |
 | 排除不足因素 | `X cannot be explained by Y alone.` | 定量结果已证明该因素不足 |
+| 0 K 基准与外推边界 | `The reported [quantity] is evaluated at 0 K.` | 仅有 0 K 结果时只交代条件；原稿已有有限温或应变率外推证据时，再分别写明量名、方向、比较条件与证据落点 |
 | 明确后续工作 | `X needs further investigation using Y.` | 能指出缺少的具体模型或实验 |
 | 保留未解问题 | `The question of how X occurs remains to be answered.` | 结论尚不足以解释机理 |
 
@@ -155,7 +159,7 @@
 
 以下是模型写作的识别特征，在英文正文里默认不用；目标稿原本就在用、且用得准确时才跟随。
 
-**不用的词**——LLM excess-vocabulary 清单中，在 `ref/` 五篇论文里零出现的部分：
+**不用的词**——LLM excess-vocabulary 清单中在原五篇论文里零出现的部分（复验统计口径见 [corpus.md](corpus.md)）：
 
 `delve, underscore, showcase, leverage, harness, foster, bolster, catalyze, unearth, illuminate, navigate, scrutinize, transcend, boast, embark, grapple, juxtapose, encompass, emphasize`；
 `intricate, meticulous, pivotal, nuanced, multifaceted, groundbreaking, innovative, transformative, invaluable, commendable, renowned, exhaustive, actionable`；
