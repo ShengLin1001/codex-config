@@ -1,0 +1,4 @@
+interface:
+  display_name: "P MD2Word"
+  short_description: "按 AM 2026 审改版式将 Markdown 审稿回复/学术文稿转为 Word (.docx)：原生 vertAlign 上下标、OMML 公式与晶面上划线、部分留空模式与 OOXML 自动校验"
+  default_prompt: "Use $p-md2word to convert this Markdown Response Letter or academic document to a publication-grade Word (.docx) file with native Word subscripts/superscripts, OMML math, and full XML verification."

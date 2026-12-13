@@ -33,6 +33,8 @@
 | p-windows-desktop | 第一次调用 windows-mcp 操作桌面前（`ALWAYS invoke BEFORE`）；仅 Windows |
 | p-plot-figure | 写 / 改 matplotlib 绘图代码前（`ALWAYS invoke BEFORE`） |
 | p-article-latex | 写 / 转换 / 改期刊稿件 LaTeX 前，含小改版式、去色、重编译（`ALWAYS invoke BEFORE`） |
+| p-md2word | 将 Markdown 审稿回复或学术文稿转为 Word（`.docx`）或调 Word 排版/原生上下标前（`ALWAYS invoke BEFORE`）；跨平台通用 |
+| p-response-letter | 撰写、重写或润色期刊审稿回复信（Response Letter / Rebuttal）前（`ALWAYS invoke BEFORE`）；跨平台通用 |
 | p-android-phone | 用 adb、mobile-mcp 或 Mika 操作备用安卓机前（`ALWAYS invoke BEFORE`）；仅 Windows |
 | p-hpc-workflow | 在任意远程集群（`zcm6`/`nc-n40`/`BSCC-A8`/`nc-e`/`dghpc` 等）规划、提交、监控或后处理 Slurm/VASP/LAMMPS/n2p2/GPU 作业前（`ALWAYS invoke BEFORE`）；双端通用，配 `gate.json` 门禁 |
 | officecli | 读 / 改 / 新建 .docx/.xlsx/.pptx；仅 Windows，格式细则由 `officecli load_skill pptx\|word\|excel` 按需输出 |
