@@ -393,8 +393,12 @@ def check_endpoint(endpoint: str) -> str:
         browser_ws(endpoint)
     except Exception as exc:
         print(f"❌ ERROR: 连不上自动化 Edge（{endpoint}）：{str(exc)[:90]}")
-        print(r"   先启动它：powershell -NoProfile -File scripts\start_edge.ps1")
-        print("   首次使用还需在弹出的窗口里手动登录一次机构账号（WebVPN / CARSI）。")
+        if sys.platform == "win32":
+            print(r"   先启动它：powershell -NoProfile -File scripts\start_edge.ps1")
+            print("   首次使用还需在弹出的窗口里手动登录一次机构账号（WebVPN / CARSI）。")
+        else:
+            print("   先启动它：bash scripts/start_edge.sh")
+            print("   请确认 Mac 侧已接校园网且 Clash 已放行专用 Edge 直连。")
         raise SystemExit(1)
     return endpoint
 
@@ -1161,7 +1165,7 @@ def get_output_name(doi):
 
 
 def download_one(endpoint, doi, out_dir, timeout, human_wait, name, title="",
-                 publisher_url="", no_auto_click=False):
+                 publisher_url="", no_auto_click=False, no_webvpn=False):
     """Try the direct publisher path, then WebVPN once if it fails."""
     from playwright.sync_api import sync_playwright
 
@@ -1182,21 +1186,28 @@ def download_one(endpoint, doi, out_dir, timeout, human_wait, name, title="",
         data, src = cdp_download(endpoint, urls, min(120, timeout))
 
     direct_state = state
+    # WebVPN fallback relies on Windows DPAPI credentials and conflicts with
+    # APS/Cell; skip on non-Windows campus-direct hosts or when -no_webvpn is set.
+    skip_webvpn = no_webvpn or sys.platform != "win32"
     if not data and direct_state != "user_aborted":
-        print("   ↪️  直连未取到 PDF，改走浙江大学 WebVPN")
-        token = open_background_tab(endpoint)
-        with sync_playwright() as p:
-            browser = p.chromium.connect_over_cdp(endpoint, timeout=30000)
-            page = get_tab_by_token(browser.contexts[0], token)
-            close_stale_pdf_tabs(page)
-            urls, state, data, src = resolve_candidates(
-                endpoint, page, doi, title, timeout, human_wait,
-                publisher_url=publisher_url, webvpn=True,
-                no_auto_click=no_auto_click)
-        if (not data and urls and state != "user_aborted"
-                and not (no_auto_click and state in ("cloudflare", "captcha"))):
-            data, src = cdp_download(endpoint, urls, min(120, timeout))
-        res["access_via"] = WEBVPN_HOST
+        if skip_webvpn:
+            why = "-no_webvpn" if no_webvpn else f"{sys.platform} 校园网直连默认跳过"
+            print(f"   ⏭  直连未取到 PDF，跳过 WebVPN 回退（{why}）")
+        else:
+            print("   ↪️  直连未取到 PDF，改走浙江大学 WebVPN")
+            token = open_background_tab(endpoint)
+            with sync_playwright() as p:
+                browser = p.chromium.connect_over_cdp(endpoint, timeout=30000)
+                page = get_tab_by_token(browser.contexts[0], token)
+                close_stale_pdf_tabs(page)
+                urls, state, data, src = resolve_candidates(
+                    endpoint, page, doi, title, timeout, human_wait,
+                    publisher_url=publisher_url, webvpn=True,
+                    no_auto_click=no_auto_click)
+            if (not data and urls and state != "user_aborted"
+                    and not (no_auto_click and state in ("cloudflare", "captcha"))):
+                data, src = cdp_download(endpoint, urls, min(120, timeout))
+            res["access_via"] = WEBVPN_HOST
 
     res["state"] = state
     if not data:
@@ -1207,9 +1218,12 @@ def download_one(endpoint, doi, out_dir, timeout, human_wait, name, title="",
             res.update(status="captcha",
                        reason="人机验证未通过，用 -human_wait 120 自己点，或手动接管")
         else:
+            reason = (f"direct state {direct_state} (webvpn skipped)"
+                      if skip_webvpn
+                      else f"direct state {direct_state}; webvpn state {state}")
             res.update(
                 status="fetch_failed" if urls else "no_pdf_link",
-                reason=f"direct state {direct_state}; webvpn state {state}")
+                reason=reason)
         return res
     dst = Path(out_dir) / name
     dst.write_bytes(data)
@@ -1238,6 +1252,7 @@ DEFAULTS = {
     "skip_existing": False,
     "timeout": 300,
     "no_auto_click": False,
+    "no_webvpn": False,
 }
 
 PRESETS = {
@@ -1308,7 +1323,8 @@ def download_doi(args, doi, out_dir, label):
     try:
         res = download_one(args.cdp, doi, out_dir, args.timeout,
                            args.human_wait, name, title, publisher_url,
-                           no_auto_click=args.no_auto_click)
+                           no_auto_click=args.no_auto_click,
+                           no_webvpn=args.no_webvpn)
     except Exception as exc:
         res = {"doi": doi, "status": "error", "file": None,
                "state": "", "reason": str(exc)[:200]}
@@ -1487,23 +1503,23 @@ def selftest():
     def ns(**kw):
         base = dict(preset=None, output=".", report="", retries=None,
                     human_wait=None, skip_existing=None, timeout=None,
-                    no_auto_click=None)
+                    no_auto_click=None, no_webvpn=None)
         return argparse.Namespace(**{**base, **kw})
 
     args = apply_preset(ns(preset="human"))
-    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click) == (
-        2, 120, True, False)
+    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click, args.no_webvpn) == (
+        2, 120, True, False, False)
     assert args.report.endswith("report.json")
-    args = apply_preset(ns(preset="human", no_auto_click=True))
-    assert args.no_auto_click is True and args.human_wait == 120
+    args = apply_preset(ns(preset="human", no_auto_click=True, no_webvpn=True))
+    assert args.no_auto_click is True and args.no_webvpn is True and args.human_wait == 120
     args = apply_preset(ns(preset="agent"))
-    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click) == (
-        0, 0, True, False)
+    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click, args.no_webvpn) == (
+        0, 0, True, False, False)
     args = apply_preset(ns(preset="human", retries=0, report="r.json"))
     assert args.retries == 0 and args.report == "r.json"
     args = apply_preset(ns())
-    assert (args.retries, args.timeout, args.report, args.no_auto_click) == (
-        0, 300, "", False)
+    assert (args.retries, args.timeout, args.report, args.no_auto_click, args.no_webvpn) == (
+        0, 300, "", False, False)
 
     # -no_auto_click must never invoke click_turnstile_human and must fail fast
     # when human_wait is 0; surface_challenge_tab deduplicates per (tab, state, host).
@@ -1595,6 +1611,8 @@ def main():
     ap.add_argument("-no_auto_click", action="store_true", default=None,
                     help="never auto-click Cloudflare Turnstile; surface the tab "
                          "for manual completion when -human_wait > 0, or fail fast when 0")
+    ap.add_argument("-no_webvpn", action="store_true", default=None,
+                    help="never fall back to ZJU WebVPN after direct access fails")
     ap.add_argument("-report", default="")
     ap.add_argument("-selftest", action="store_true")
     args = apply_preset(ap.parse_args())
@@ -1617,10 +1635,10 @@ def main():
     set_window_state(args.cdp, "minimized")
     print(f"\U0001f4e1 {args.cdp}  \u00b7  {len(ldoi)} DOIs  ->  {out_dir}")
     print(f"\U0001f4e5 \u6d4f\u89c8\u5668\u4e0b\u8f7d\u76ee\u5f55\uff1a{DOWNLOAD_DIR}")
-    if args.preset or args.no_auto_click:
+    if args.preset or args.no_auto_click or args.no_webvpn:
         print(f"\u2699\ufe0f  preset {args.preset or 'default'}\uff1aretries={args.retries} "
               f"human-wait={args.human_wait} timeout={args.timeout} "
-              f"no-auto-click={args.no_auto_click}")
+              f"no-auto-click={args.no_auto_click} no-webvpn={args.no_webvpn}")
 
     results = download_batch(args, ldoi, out_dir)
     write_report(args.report, ldoi, {r["doi"]: r for r in results})

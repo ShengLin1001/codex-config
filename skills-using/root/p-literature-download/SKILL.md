@@ -38,9 +38,19 @@ python -m pip install playwright websocket-client pypdf
 
 ### 1. 启动专用自动化 Edge
 
+Windows：
+
 ```powershell
 powershell -NoProfile -File <skill目录>\scripts\start_edge.ps1
 ```
+
+macOS（Mac mini 宿舍校园网直连）：
+
+```bash
+bash <skill目录>/scripts/start_edge.sh
+```
+
+> macOS 开启 Clash Verge Rev TUN 模式时，须在全局 `Script.js` 置顶将 `Microsoft Edge` 进程设为 `DIRECT`，否则文章页直连而 `challenges.cloudflare.com` 走代理会导致出口 IP 分裂。
 
 本机状态全部收在一个 `-data_dir` 下（默认 `%USERPROFILE%\.pj\p-literature-download`）：
 
@@ -127,6 +137,7 @@ python <skill目录>/scripts/edge_download.py <skill目录>/examples/dois-sample
 | `-cdp` | CDP 端点（默认 `http://127.0.0.1:9333`） |
 | `-human_wait N` | **只**在遇到 hCaptcha / reCAPTCHA 图形验证时把标签页弹到前台等 N 秒。默认 Cloudflare 由脚本拟人化点击通过；配合 `-no_auto_click` 时 Cloudflare 同样弹到前台等你手动点 |
 | `-no_auto_click` | 禁用 Cloudflare Turnstile 自动点击；`-human_wait > 0` 时把验证标签页弹到前台等你手动完成，`-human_wait 0` 时立即报 `captcha` 退出 |
+| `-no_webvpn` | 直连失败后不回退至 ZJU WebVPN（非 Windows 宿主机默认跳过 WebVPN，避免 APS/Cell 冲突与无 DPAPI 凭据报错） |
 | `-data_dir` | 本机状态根目录（默认 `~/.pj/p-literature-download`），下辖 `profile/` 与 `download/` |
 | `-selftest` | 只跑离线自检，不联网、不下载 |
 
@@ -218,10 +229,16 @@ DOI 后缀 = DOI 去掉 `10.xxxx/` 前缀、转小写、`/` 等非法字符换�
 - `excluded article type` —— SnapShot 之类的非正文条目
 - `publication year missing` / `title missing` —— 元数据缺字段，凑不出文件名
 
-## 四、验收
+## 四、验收与跨机回传
 
 ```bash
 python <skill目录>/scripts/verify_pdf.py <目录> -batch
+```
+
+macOS（Mac mini）下完并通过验收后，经 Tailscale SSH/SCP 回传至主力 Windows 的 Google Drive 收件箱（默认 `win:H:\我的云端硬盘\Dot-Inbox`；小新离线时自动暂存于 `~/workspaces/scratch/dot-inbox/pending/` 等上线补传，验收入库后清理 Mac 本地副本控空间）：
+
+```bash
+python <skill目录>/scripts/sync_to_win.py <目录> -verify -delete_source
 ```
 
 单个 DOI 记为 **pass** 当且仅当全部满足：
@@ -292,12 +309,14 @@ Elsevier 单独说一句，因为它看起来像 attach 被检测，其实不是
 
 ## 八、代码边界
 
-`scripts/` 下四个 Python 文件，全部自包含，无需安装本仓库：
+`scripts/` 下五个 Python 文件与两端启动器，全部自包含，无需安装本仓库：
 
 | 文件 | 职责 |
 |---|---|
+| `start_edge.ps1` / `start_edge.sh` | Windows / macOS 专用自动化 Edge 脱离启动器（CDP 9333 + 独立 profile） |
 | `edge_download.py` | 浏览器驱动与编排：Turnstile 拟人化点击、四级取件、人工接管、CLI |
 | `verify_pdf.py` | 验收：头尾标、页数、补充材料判定、DOI / 标题比对 |
+| `sync_to_win.py` | macOS → Windows `Dot-Inbox` 校验回传与离线排队补传 |
 | `literature_download.py` | DOI 解析、Crossref 元数据、期刊缩写表、文件命名、PDF 完整性 |
 | `publisher_pdf.py` | 出版商站点知识：页面状态分类、PDF URL host 规则、候选过滤、注入的 JS。与浏览器无关 |
 
@@ -306,6 +325,7 @@ Elsevier 单独说一句，因为它看起来像 attach 被检测，其实不是
 ```bash
 python <skill目录>/scripts/edge_download.py -selftest
 python <skill目录>/scripts/verify_pdf.py -selftest
+python <skill目录>/scripts/sync_to_win.py -selftest
 ```
 
 自检不联网、不开浏览器，覆盖页面状态分类、host 规则、候选过滤、DOI 解析和命名。
