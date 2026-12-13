@@ -4,10 +4,13 @@
 Checks enforced:
     1. Zero <w:position> vertical shift hacks (subscripts/superscripts must use native <w:vertAlign>).
     2. Zero Unicode superscript/subscript characters (²³⁴⁵⁶⁷⁸⁹⁰¹⁻⁺₀₁₂₃₄₅₆₇₈₉).
-    3. Zero raw LaTeX / Markdown / HTML remnants ($, \\mathrm, \\bar, \\frac, <span, %%, ==).
-    4. All inline images (<wp:inline>) live in paragraphs with <w:keepNext/> enabled.
-    5. A4 portrait page dimensions, standard 2.54/3.175 cm margins, and PAGE footer present.
-    6. Optional: export PDF via Microsoft Word COM (Windows) and render 150 dpi page PNGs for visual inspection.
+    3. Zero raw LaTeX / Markdown / HTML remnants ($, \\mathrm, \\bar, \\frac, \\sqrt, <span, %%, ==).
+    4. Zero schema-invalid OMML <m:rPr> combining <m:nor/> with <m:sty/>.
+    5. Zero soft <w:br/> inside justified paragraphs (prevents word stretching).
+    6. All inline images (<wp:inline>) live in paragraphs with <w:keepNext/> enabled.
+    7. Navigation Pane heading hierarchy present (Heading 1 for Reviewers, Heading 2 for Questions).
+    8. A4 portrait page dimensions, standard 2.54/3.175 cm margins, and PAGE footer present.
+    9. Optional: export PDF via Microsoft Word COM (Windows) and render 150 dpi page PNGs for visual inspection.
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ NS = {
 
 RE_FORBIDDEN_UNI = re.compile(r"[\u00b2\u00b3\u00b9\u2070\u2074-\u2079\u207a\u207b\u2080-\u2089]")
 RE_LATEX_REMNANT = re.compile(
-    r"(\$|\{\\|\\mathrm|\\text\{|\\bar\{|\\frac\{|\\Delta|\\varepsilon|\\mathbf|\\gamma|\\parallel|\\perp|<span|</span>|%%|==)"
+    r"(\$|\{\\|\\mathrm|\\text\{|\\bar\{|\\frac\{|\\sqrt\{|\\Delta|\\varepsilon|\\mathbf|\\gamma|\\parallel|\\perp|<span|</span>|%%|==)"
 )
 
 
@@ -57,7 +60,25 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
     n_sub = sum(1 for el in lva if el.attrib.get(f"{{{NS['w']}}}val") == "subscript")
     lomath = root.findall(".//m:oMath", NS)
 
-    lall_text = []
+    # Check OMML <m:rPr> schema rule: <m:nor/> must not co-occur with <m:sty/>
+    n_bad_omml_nor_sty = 0
+    for mrpr in root.findall(".//m:rPr", NS):
+        if mrpr.find("m:nor", NS) is not None and mrpr.find("m:sty", NS) is not None:
+            n_bad_omml_nor_sty += 1
+
+    # Count Navigation Pane Heading 1 and Heading 2 paragraphs
+    n_h1 = 0
+    n_h2 = 0
+    for p in root.findall(".//w:body/w:p", NS):
+        ppr = p.find("w:pPr", NS)
+        pst = ppr.find("w:pStyle", NS) if ppr is not None else None
+        val = pst.attrib.get(f"{{{NS['w']}}}val", "") if pst is not None else ""
+        if val in ("Heading1", "1"):
+            n_h1 += 1
+        elif val in ("Heading2", "2"):
+            n_h2 += 1
+
+    lall_text: list[str] = []
     for el in root.findall(".//w:t", NS):
         if el.text:
             lall_text.append(el.text)
@@ -108,6 +129,9 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         "vertAlign_sup": n_sup,
         "vertAlign_sub": n_sub,
         "omml_equations": len(lomath),
+        "bad_omml_nor_sty": n_bad_omml_nor_sty,
+        "heading1_count": n_h1,
+        "heading2_count": n_h2,
         "unicode_subsup": len(luni_hits),
         "latex_remnants": len(llatex_hits),
         "images": n_img,
@@ -122,8 +146,10 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         ("Zero <w:position> fake sub/sup", dict_stats["w_position"] == 0, str(dict_stats["w_position"])),
         ("Zero Unicode sub/sup chars", dict_stats["unicode_subsup"] == 0, str(luni_hits[:5])),
         ("Zero LaTeX/HTML/comment remnants", dict_stats["latex_remnants"] == 0, str(llatex_hits[:8])),
+        ("Zero invalid OMML <m:nor>+<m:sty>", dict_stats["bad_omml_nor_sty"] == 0, str(n_bad_omml_nor_sty)),
         ("Zero soft <w:br/> in justify paras", dict_stats["soft_br_in_justify"] == 0, str(n_soft_br_justify)),
         ("All inline images have keepNext", dict_stats["images_missing_keepNext"] == 0, f"{n_img - n_img_missing_kn}/{n_img}"),
+        ("Navigation headings (H1 & H2)", (n_h1 > 0 and n_h2 > 0), f"H1={n_h1}, H2={n_h2}"),
         ("A4 portrait page setup", pg_ok, str(pg_ok)),
         ("Footer PAGE field present", has_page_field, str(has_page_field)),
     ]
@@ -133,8 +159,8 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         if not ok:
             all_ok = False
     print(
-        f"  📍 Native formatting summary: vertAlign sup={n_sup}, sub={n_sub}; "
-        f"OMML <m:oMath>={len(lomath)}; inline images={n_img}"
+        f"  📍 Native formatting summary: OMML <m:oMath>={len(lomath)}; "
+        f"vertAlign sup={n_sup}, sub={n_sub}; headings H1={n_h1}/H2={n_h2}; inline images={n_img}"
     )
     return all_ok, dict_stats
 

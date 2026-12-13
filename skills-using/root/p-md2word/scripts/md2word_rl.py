@@ -5,26 +5,35 @@ Design rules:
     - Page setup matches Acta Materialia 2026 baseline: A4 portrait, 2.54 cm top/bottom,
       3.175 cm left/right (14.65 cm usable width), centered 9 pt Times New Roman page number footer.
     - All prose uses Times New Roman 12 pt (eastAsia SimSun), justified, 1.5x line spacing.
-    - Subscripts/superscripts strictly use native Word <w:vertAlign> (NEVER <w:position> shifts
-      and NEVER Unicode superscript/subscript characters).
-    - Simultaneous sub+sup (e.g., Delta E_0^{H-F}, d_i^{min}), fractions (a/6), and barred
-      Miller indices ({10-10}, [1-10]) use native OOXML OMML (<m:oMath>) for crisp cross-platform
-      rendering and native Word equation editing on Windows and macOS.
+    - Navigation Pane hierarchy: Reviewer #N uses Heading 1 (outlineLvl=0, 12 pt bold underlined);
+      every Question's opening paragraph uses Heading 2 (outlineLvl=1, 12 pt dark-blue italic),
+      matching AM 2026 while enabling one-click navigation in Word's Navigation Pane.
+    - ALL LaTeX math ($...$ and $$...$$) is batch-converted via Pandoc's texmath engine into
+      standard, schema-valid Microsoft Word OMML (<m:oMath> / <m:oMathPara>) equations that
+      render uniformly in Cambria Math 12 pt and remain natively editable in Word's LaTeX Equation
+      Editor on both Windows and macOS.
+    - Plain-text subscripts/superscripts strictly use native Word <w:vertAlign> (NEVER <w:position>
+      shifts and NEVER Unicode superscript/subscript characters).
     - All inline images enforce keep_with_next=True so figures and captions never split across pages.
 
 Functions:
+    find_pandoc_binary: Locate system pandoc or bundled pypandoc_binary executable.
+    batch_convert_latex_to_omml: Convert all unique LaTeX formulas in one Pandoc batch call.
+    style_omml_element: Apply schema-valid Cambria Math 12 pt, color/underline/bold, and clean accents.
     parse_markdown_rl: Parse structured Markdown Response Letter into title, reviewers, and Q/R items.
-    should_use_omml: Decide whether a LaTeX math expression requires OMML vs native TNR vertAlign.
-    append_math_to_paragraph: Render an inline LaTeX math span into native Word runs or <m:oMath>.
-    append_rich_text: Parse inline Markdown/HTML formatting (bold, italic, underline, span color, math).
+    truncate_closing_tail: Truncate red closing sentence after ", we" with "…" when requested.
     build_word_rl: Assemble the complete .docx document with optional cover skipping and partial responses.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import re
-import sys
+import shutil
+import subprocess
+import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +43,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt, RGBColor
+from lxml import etree
 
 
 # Layout constants calibrated to Acta Materialia 2026 Response Letter
@@ -54,49 +64,6 @@ RGB_BLUE_QUOTE = RGBColor(0x00, 0x70, 0xC0)
 
 MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-
-DICT_LATEX_SYMBOLS = {
-    r"\Delta": "\u0394",
-    r"\varepsilon": "\u03b5",
-    r"\epsilon": "\u03b5",
-    r"\gamma": "\u03b3",
-    r"\sigma": "\u03c3",
-    r"\alpha": "\u03b1",
-    r"\beta": "\u03b2",
-    r"\eta": "\u03b7",
-    r"\xi": "\u03be",
-    r"\rho": "\u03c1",
-    r"\parallel": "\u2225",
-    r"\perp": "\u22a5",
-    r"\AA": "\u00c5",
-    r"\circ": "\u00b0",
-    r"\pm": "\u00b1",
-    r"\times": "\u00d7",
-    r"\ge": "\u2265",
-    r"\geq": "\u2265",
-    r"\le": "\u2264",
-    r"\leq": "\u2264",
-    r"\to": "\u2192",
-    r"\rightarrow": "\u2192",
-    r"\leftarrow": "\u2190",
-    r"\approx": "\u2248",
-    r"\sim": "~",
-    r"\langle": "\u27e8",
-    r"\rangle": "\u27e9",
-    r"\lvert": "|",
-    r"\rvert": "|",
-    r"\gtrsim": "\u2273",
-    r"\lesssim": "\u2272",
-    r"\{": "{",
-    r"\}": "}",
-    r"\%": "%",
-    r"\,": "\u2009",
-    r"\;": " ",
-    r"\ ": " ",
-    r"\!": "",
-    r"\min": "min",
-    r"\max": "max",
-}
 
 # Unicode superscript/subscript map to strip if ever encountered in plain text
 DICT_FORBIDDEN_UNI_SUBSUP = {
@@ -123,6 +90,21 @@ DICT_FORBIDDEN_UNI_SUBSUP = {
     "\u2088": ("8", "sub"),
     "\u2089": ("9", "sub"),
 }
+
+RE_INLINE_TOKEN = re.compile(
+    r"(<br\s*/?>|"
+    r"<span\s+style=\"color:(#[0-9A-Fa-f]{6})\">|"
+    r"</span>|"
+    r"<u>|</u>|"
+    r"<i>|</i>|"
+    r"\*\*|"
+    r"(?<!\*)\*(?!\*)|"
+    r"(?<!\\)\$[^$\n]+(?<!\\)\$|"
+    r"`[^`\n]+`)"
+)
+
+RE_INLINE_MATH = re.compile(r"(?<!\\)\$([^$\n]+?)(?<!\\)\$")
+RE_DISPLAY_MATH = re.compile(r"^\$\$\s*(.+?)\s*\$\$$", flags=re.S)
 
 
 def fail(msg: str) -> None:
@@ -176,20 +158,20 @@ def emit_safe_text(
     """Emit text run(s), converting any stray Unicode sub/sup chars into native vertAlign."""
     if not text:
         return
-    buf = []
+    lbuf: list[str] = []
     for ch in text:
         if ch in DICT_FORBIDDEN_UNI_SUBSUP and vert_align is None:
-            if buf:
-                run = para.add_run("".join(buf))
+            if lbuf:
+                run = para.add_run("".join(lbuf))
                 set_run_font(run, color=color, bold=bold, italic=italic, underline=underline)
-                buf = []
+                lbuf = []
             base_ch, va = DICT_FORBIDDEN_UNI_SUBSUP[ch]
             run = para.add_run(base_ch)
             set_run_font(run, color=color, bold=bold, italic=italic, underline=underline, vert_align=va)
         else:
-            buf.append(ch)
-    if buf:
-        run = para.add_run("".join(buf))
+            lbuf.append(ch)
+    if lbuf:
+        run = para.add_run("".join(lbuf))
         set_run_font(
             run,
             color=color,
@@ -223,6 +205,91 @@ def configure_paragraph(
     pf.keep_together = keep_together
 
 
+def configure_base_styles(doc: Document) -> None:
+    """Configure Normal, Heading 1 (Reviewer), and Heading 2 (Question) cleanly to AM 12 pt TNR."""
+    def _reset_style_rpr(
+        style,
+        color: RGBColor,
+        bold: bool,
+        italic: bool,
+        underline: bool,
+    ) -> None:
+        style.font.name = "Times New Roman"
+        style.font.size = Pt(12.0)
+        style.font.color.rgb = color
+        style.font.bold = bold
+        style.font.italic = italic
+        style.font.underline = underline
+        rpr = style.element.get_or_add_rPr()
+        rfonts = rpr.find(qn("w:rFonts"))
+        if rfonts is None:
+            rfonts = OxmlElement("w:rFonts")
+            rpr.insert(0, rfonts)
+        # Strip Word theme-font attributes so Heading styles never fall back to Calibri/Cambria Light
+        for attr in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+            qattr = qn(f"w:{attr}")
+            if qattr in rfonts.attrib:
+                del rfonts.attrib[qattr]
+        rfonts.set(qn("w:ascii"), "Times New Roman")
+        rfonts.set(qn("w:hAnsi"), "Times New Roman")
+        rfonts.set(qn("w:cs"), "Times New Roman")
+        rfonts.set(qn("w:eastAsia"), "宋体")
+        col = rpr.find(qn("w:color"))
+        if col is not None:
+            for attr in ("themeColor", "themeTint", "themeShade"):
+                qattr = qn(f"w:{attr}")
+                if qattr in col.attrib:
+                    del col.attrib[qattr]
+
+    # Normal style
+    st_norm = doc.styles["Normal"]
+    _reset_style_rpr(st_norm, color=RGB_BLACK, bold=False, italic=False, underline=False)
+    st_norm.paragraph_format.line_spacing = 1.5
+    st_norm.paragraph_format.space_before = Pt(0)
+    st_norm.paragraph_format.space_after = Pt(0)
+
+    # Heading 1 -> Reviewer #N (outlineLvl=0, 12 pt TNR black bold underlined)
+    st_h1 = doc.styles["Heading 1"]
+    _reset_style_rpr(st_h1, color=RGB_BLACK, bold=True, italic=False, underline=True)
+    st_h1.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    st_h1.paragraph_format.line_spacing = 1.5
+    st_h1.paragraph_format.space_before = Pt(0)
+    st_h1.paragraph_format.space_after = Pt(0)
+    st_h1.paragraph_format.keep_with_next = True
+
+    # Heading 2 -> Question prompt opening paragraph (outlineLvl=1, 12 pt TNR dark-blue italic)
+    st_h2 = doc.styles["Heading 2"]
+    _reset_style_rpr(st_h2, color=RGB_REVIEWER, bold=False, italic=True, underline=False)
+    st_h2.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    st_h2.paragraph_format.line_spacing = 1.5
+    st_h2.paragraph_format.space_before = Pt(0)
+    st_h2.paragraph_format.space_after = Pt(0)
+    st_h2.paragraph_format.keep_with_next = True
+
+
+def ensure_math_settings(doc: Document) -> None:
+    """Attach standard Cambria Math <m:mathPr> to word/settings.xml for identical Win/Mac rendering."""
+    settings_el = doc.settings.element
+    if settings_el.find(f"{{{MATH_NS}}}mathPr") is not None:
+        return
+    math_pr = parse_xml(
+        f'<m:mathPr {nsdecls("m")}>'
+        f'  <m:mathFont m:val="Cambria Math"/>'
+        f'  <m:brkBin m:val="before"/>'
+        f'  <m:brkBinSub m:val="--"/>'
+        f'  <m:smallFrac m:val="0"/>'
+        f'  <m:dispDef/>'
+        f'  <m:lMargin m:val="0"/>'
+        f'  <m:rMargin m:val="0"/>'
+        f'  <m:defJc m:val="centerGroup"/>'
+        f'  <m:wrapIndent m:val="1440"/>'
+        f'  <m:intLim m:val="subSup"/>'
+        f'  <m:naryLim m:val="undOvr"/>'
+        f"</m:mathPr>"
+    )
+    settings_el.append(math_pr)
+
+
 def add_left_accent_border(para, hex_color: str = "0070C0") -> None:
     """Add a subtle left vertical border in schema-valid <w:pPr> order (before spacing/ind/jc)."""
     ppr = para._p.get_or_add_pPr()
@@ -232,10 +299,19 @@ def add_left_accent_border(para, hex_color: str = "0070C0") -> None:
         f"</w:pBdr>"
     )
     # In OOXML CT_PPr sequence, pBdr must appear before shd/tabs/spacing/ind/jc
-    lpre_tags = {qn("w:pStyle"), qn("w:keepNext"), qn("w:keepLines"), qn("w:pageBreakBefore"), qn("w:framePr"), qn("w:widowControl"), qn("w:numPr"), qn("w:suppressLineNumbers")}
+    set_pre_tags = {
+        qn("w:pStyle"),
+        qn("w:keepNext"),
+        qn("w:keepLines"),
+        qn("w:pageBreakBefore"),
+        qn("w:framePr"),
+        qn("w:widowControl"),
+        qn("w:numPr"),
+        qn("w:suppressLineNumbers"),
+    }
     insert_idx = 0
     for idx, child in enumerate(list(ppr)):
-        if child.tag in lpre_tags:
+        if child.tag in set_pre_tags:
             insert_idx = idx + 1
         else:
             break
@@ -281,468 +357,214 @@ def add_page_number_footer(section) -> None:
 
 
 # ---------------------------------------------------------------------------
-# LaTeX inline math parser -> AST -> (Native TNR vertAlign OR Native OMML)
+# Pandoc LaTeX -> Word OMML batch converter (uniform native Word equations)
 # ---------------------------------------------------------------------------
 
 
-def extract_braced(s: str, idx: int) -> tuple[str, int]:
-    """Extract content inside balanced {...} starting at idx."""
-    if idx >= len(s) or s[idx] != "{":
-        return "", idx
-    depth = 0
-    start = idx + 1
-    pos = idx
-    while pos < len(s):
-        if s[pos] == "{" and (pos == 0 or s[pos - 1] != "\\"):
-            depth += 1
-        elif s[pos] == "}" and (pos == 0 or s[pos - 1] != "\\"):
-            depth -= 1
-            if depth == 0:
-                return s[start:pos], pos + 1
-        pos += 1
-    return s[start:], len(s)
+def find_pandoc_binary() -> str:
+    """Locate system pandoc or bundled pypandoc_binary executable."""
+    sys_pandoc = shutil.which("pandoc")
+    if sys_pandoc:
+        return sys_pandoc
+    try:
+        import pypandoc
+
+        path_bin = pypandoc.get_pandoc_path()
+        if path_bin:
+            if Path(path_bin).exists():
+                return path_bin
+            if Path(path_bin + ".exe").exists():
+                return path_bin + ".exe"
+    except Exception:
+        pass
+    fail(
+        "Pandoc binary not found. Install pandoc (e.g. `brew install pandoc` on macOS) "
+        "or `pip install pypandoc-binary` in your Python environment."
+    )
+    return ""
 
 
-def parse_math_atom(s: str, idx: int) -> tuple[dict[str, Any], int]:
-    """Parse one atomic LaTeX math token starting at idx."""
-    n = len(s)
-    if idx >= n:
-        return {"kind": "empty"}, idx
-    ch = s[idx]
-    if ch == "{":
-        inner, nxt = extract_braced(s, idx)
-        return {"kind": "group", "nodes": parse_math_nodes(inner)}, nxt
-    if ch == "\\":
-        # Escaped single non-letter symbol (\{, \}, \%, \,, \;, \ , \!)
-        if idx + 1 < n and not s[idx + 1].isalpha():
-            cmd = s[idx : idx + 2]
-            sym = DICT_LATEX_SYMBOLS.get(cmd, s[idx + 1])
-            return {"kind": "sym", "text": sym}, idx + 2
-        end = idx + 1
-        while end < n and s[end].isalpha():
-            end += 1
-        cmd = s[idx:end]
-        if cmd in (r"\mathrm", r"\text", r"\textbf", r"\mathbf", r"\boldsymbol"):
-            if end < n and s[end] == "{":
-                inner, nxt = extract_braced(s, end)
-                style = "bold" if cmd in (r"\mathbf", r"\boldsymbol", r"\textbf") else "roman"
-                return {"kind": "styled", "style": style, "nodes": parse_math_nodes(inner, force_roman=(style == "roman"))}, nxt
-        if cmd in (r"\bar", r"\overline"):
-            if end < n and s[end] == "{":
-                inner, nxt = extract_braced(s, end)
-                return {"kind": "bar", "nodes": parse_math_nodes(inner)}, nxt
-        if cmd == r"\frac":
-            num_s, pos1 = extract_braced(s, end)
-            den_s, pos2 = extract_braced(s, pos1)
-            return {
-                "kind": "frac",
-                "num": parse_math_nodes(num_s),
-                "den": parse_math_nodes(den_s),
-            }, pos2
-        if cmd in DICT_LATEX_SYMBOLS:
-            return {"kind": "sym", "text": DICT_LATEX_SYMBOLS[cmd]}, end
-        # Fallback: strip leading backslash so no raw LaTeX leaks
-        return {"kind": "sym", "text": cmd[1:]}, end
-    return {"kind": "char", "text": ch}, idx + 1
+def normalize_latex_for_pandoc(latex_expr: str) -> str:
+    """Normalize LaTeX macros that older Pandoc versions handle inconsistently."""
+    s = latex_expr.strip()
+    # Replace text-mode \AA with UTF-8 Å so every Pandoc version (2.x/3.x) renders it identically
+    s = re.sub(r"\\AA(?![A-Za-z])", "\u00c5", s)
+    return s
 
 
-def parse_math_nodes(s: str, force_roman: bool = False) -> list[dict[str, Any]]:
-    """Parse a LaTeX math string into a list of structured AST nodes."""
-    lnode: list[dict[str, Any]] = []
-    idx = 0
-    n = len(s)
-    while idx < n:
-        ch = s[idx]
-        if ch.isspace():
-            # Preserve space inside \text{} or between words/units
-            if force_roman:
-                lnode.append({"kind": "sym", "text": " "})
-            idx += 1
+def batch_convert_latex_to_omml(lformula: list[str]) -> dict[str, etree._Element]:
+    """Convert all unique LaTeX formulas into Word OMML <m:oMath> in a single Pandoc call.
+
+    Args:
+        lformula: List of raw LaTeX expressions (without outer $ delimiters).
+
+    Returns:
+        Mapping from raw LaTeX string to raw lxml <m:oMath> element.
+    """
+    lunique: list[str] = []
+    set_seen: set[str] = set()
+    for expr in lformula:
+        key = expr.strip()
+        if key and key not in set_seen:
+            set_seen.add(key)
+            lunique.append(key)
+
+    if not lunique:
+        return {}
+
+    pandoc_bin = find_pandoc_binary()
+    lmd_lines = [f"EQ{idx:05d} ${normalize_latex_for_pandoc(expr)}$" for idx, expr in enumerate(lunique)]
+    md_payload = "\n\n".join(lmd_lines)
+
+    with tempfile.TemporaryDirectory(prefix="p_md2word_") as tmp_dir:
+        path_tmp_docx = Path(tmp_dir) / "batch_eq.docx"
+        proc = subprocess.run(
+            [pandoc_bin, "-f", "markdown+tex_math_dollars", "-t", "docx", "-o", str(path_tmp_docx)],
+            input=md_payload.encode("utf-8"),
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0 or not path_tmp_docx.exists():
+            err_msg = proc.stderr.decode("utf-8", errors="ignore").strip()
+            fail(f"Pandoc LaTeX->OMML batch conversion failed (rc={proc.returncode}): {err_msg}")
+
+        with zipfile.ZipFile(path_tmp_docx, "r") as zf:
+            root = etree.fromstring(zf.read("word/document.xml"))
+
+    dict_omml: dict[str, etree._Element] = {}
+    for p_el in root.findall(f".//{{{WORD_NS}}}body/{{{WORD_NS}}}p"):
+        txt = "".join(t.text or "" for t in p_el.findall(f".//{{{WORD_NS}}}t")).strip()
+        m_id = re.match(r"^EQ(\d{5})$", txt)
+        if not m_id:
             continue
-        atom, idx = parse_math_atom(s, idx)
-        if force_roman and atom["kind"] == "char":
-            atom = {"kind": "sym", "text": atom["text"]}
+        idx = int(m_id.group(1))
+        om_el = p_el.find(f"{{{MATH_NS}}}oMath")
+        if om_el is not None:
+            dict_omml[lunique[idx]] = om_el
 
-        # Attach trailing primes (') and/or _sub / ^sup in any order
-        sub_nodes = None
-        sup_nodes = None
-        while idx < n:
-            if s[idx] == "'":
-                lnode.append(atom)
-                atom = {"kind": "sym", "text": "\u2032"}
-                idx += 1
-                continue
-            if s[idx] == "_":
-                idx += 1
-                sub_atom, idx = parse_math_atom(s, idx)
-                sub_nodes = sub_atom["nodes"] if sub_atom["kind"] == "group" else [sub_atom]
-            elif s[idx] == "^":
-                idx += 1
-                sup_atom, idx = parse_math_atom(s, idx)
-                sup_nodes = sup_atom["nodes"] if sup_atom["kind"] == "group" else [sup_atom]
-            else:
-                break
-
-        if sub_nodes is not None and sup_nodes is not None:
-            lnode.append({"kind": "subsup", "base": atom, "sub": sub_nodes, "sup": sup_nodes})
-        elif sub_nodes is not None:
-            lnode.append({"kind": "sub", "base": atom, "sub": sub_nodes})
-        elif sup_nodes is not None:
-            lnode.append({"kind": "sup", "base": atom, "sup": sup_nodes})
-        else:
-            lnode.append(atom)
-    return lnode
+    lmissing = [expr for expr in lunique if expr not in dict_omml]
+    if lmissing:
+        fail(f"Pandoc failed to produce OMML for {len(lmissing)} formula(s): {lmissing[:5]}")
+    return dict_omml
 
 
-def has_omml_construct(lnode: list[dict[str, Any]]) -> bool:
-    """Return True if AST contains simultaneous sub+sup, fraction, or overbar."""
-    for node in lnode:
-        kind = node["kind"]
-        if kind in ("subsup", "frac", "bar"):
-            return True
-        if kind in ("group", "styled") and has_omml_construct(node["nodes"]):
-            return True
-        if kind == "sub":
-            if has_omml_construct([node["base"]]) or has_omml_construct(node["sub"]):
-                return True
-        if kind == "sup":
-            if has_omml_construct([node["base"]]) or has_omml_construct(node["sup"]):
-                return True
-    return False
-
-
-def _m_elem(tag: str) -> OxmlElement:
-    """Create an OMML element in the math namespace."""
-    el = OxmlElement(f"m:{tag}")
-    return el
-
-
-def _make_omml_r(
-    text: str,
-    color: RGBColor,
+def _make_omml_wrpr(
+    color_hex: str,
+    size_half_pt: str = "24",
     bold: bool = False,
-    roman: bool = False,
     underline: bool = False,
-) -> OxmlElement:
-    """Create an OMML <m:r> run with Cambria Math 12 pt and inherited text color/underline."""
-    mr = _m_elem("r")
-    mrpr = _m_elem("rPr")
-    if roman and bold:
-        sty = _m_elem("sty")
-        sty.set(f"{{{MATH_NS}}}val", "b")
-        mrpr.append(sty)
-    elif roman:
-        sty = _m_elem("sty")
-        sty.set(f"{{{MATH_NS}}}val", "p")
-        mrpr.append(sty)
-    elif bold:
-        sty = _m_elem("sty")
-        sty.set(f"{{{MATH_NS}}}val", "bi")
-        mrpr.append(sty)
-    if len(mrpr):
-        mr.append(mrpr)
-
-    wrpr = OxmlElement("w:rPr")
-    rfonts = OxmlElement("w:rFonts")
-    rfonts.set(qn("w:ascii"), "Cambria Math")
-    rfonts.set(qn("w:hAnsi"), "Cambria Math")
-    rfonts.set(qn("w:cs"), "Cambria Math")
-    wrpr.append(rfonts)
+) -> etree._Element:
+    """Build schema-valid <w:rPr> for Cambria Math runs and <m:ctrlPr>."""
+    wrpr = etree.Element(f"{{{WORD_NS}}}rPr")
+    rf = etree.SubElement(wrpr, f"{{{WORD_NS}}}rFonts")
+    rf.set(f"{{{WORD_NS}}}ascii", "Cambria Math")
+    rf.set(f"{{{WORD_NS}}}hAnsi", "Cambria Math")
+    rf.set(f"{{{WORD_NS}}}cs", "Cambria Math")
     if bold:
-        wrpr.append(OxmlElement("w:b"))
+        etree.SubElement(wrpr, f"{{{WORD_NS}}}b")
+    col = etree.SubElement(wrpr, f"{{{WORD_NS}}}color")
+    col.set(f"{{{WORD_NS}}}val", color_hex)
+    sz = etree.SubElement(wrpr, f"{{{WORD_NS}}}sz")
+    sz.set(f"{{{WORD_NS}}}val", size_half_pt)
+    szcs = etree.SubElement(wrpr, f"{{{WORD_NS}}}szCs")
+    szcs.set(f"{{{WORD_NS}}}val", size_half_pt)
     if underline:
-        u_el = OxmlElement("w:u")
-        u_el.set(qn("w:val"), "single")
-        wrpr.append(u_el)
-    col_el = OxmlElement("w:color")
-    col_el.set(qn("w:val"), str(color))
-    wrpr.append(col_el)
-    sz_el = OxmlElement("w:sz")
-    sz_el.set(qn("w:val"), "24")
-    wrpr.append(sz_el)
-    szcs_el = OxmlElement("w:szCs")
-    szcs_el.set(qn("w:val"), "24")
-    wrpr.append(szcs_el)
-    mr.append(wrpr)
-
-    mt = _m_elem("t")
-    mt.set(qn("xml:space"), "preserve")
-    mt.text = text
-    mr.append(mt)
-    return mr
+        u_el = etree.SubElement(wrpr, f"{{{WORD_NS}}}u")
+        u_el.set(f"{{{WORD_NS}}}val", "single")
+    return wrpr
 
 
-def _nodes_to_omml(
-    parent: OxmlElement,
-    lnode: list[dict[str, Any]],
-    color: RGBColor,
+def style_omml_element(
+    om_raw: etree._Element,
+    latex_expr: str,
+    color: RGBColor = RGB_BLACK,
     bold: bool = False,
-    force_roman: bool = False,
     underline: bool = False,
-) -> None:
-    """Recursively serialize AST nodes into OMML child elements."""
-    for node in lnode:
-        kind = node["kind"]
-        if kind == "char":
-            ch = node["text"]
-            if ch == "-":
-                ch = "\u2212"
-            is_roman = force_roman or not ch.isalpha()
-            parent.append(_make_omml_r(ch, color=color, bold=bold, roman=is_roman, underline=underline))
-        elif kind == "sym":
-            txt = node["text"].replace("-", "\u2212") if force_roman is False and node["text"] == "-" else node["text"]
-            parent.append(_make_omml_r(txt, color=color, bold=bold, roman=True, underline=underline))
-        elif kind == "group":
-            _nodes_to_omml(parent, node["nodes"], color=color, bold=bold, force_roman=force_roman, underline=underline)
-        elif kind == "styled":
-            st = node["style"]
-            _nodes_to_omml(
-                parent,
-                node["nodes"],
-                color=color,
-                bold=(bold or st == "bold"),
-                force_roman=(force_roman or st == "roman" or st == "bold"),
-                underline=underline,
-            )
-        elif kind == "bar":
-            bar_el = _m_elem("bar")
-            bar_pr = _m_elem("barPr")
-            pos_el = _m_elem("pos")
-            pos_el.set(f"{{{MATH_NS}}}val", "top")
-            bar_pr.append(pos_el)
-            bar_el.append(bar_pr)
-            e_el = _m_elem("e")
-            _nodes_to_omml(e_el, node["nodes"], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            bar_el.append(e_el)
-            parent.append(bar_el)
-        elif kind == "frac":
-            f_el = _m_elem("f")
-            num_el = _m_elem("num")
-            den_el = _m_elem("den")
-            _nodes_to_omml(num_el, node["num"], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            _nodes_to_omml(den_el, node["den"], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            f_el.append(num_el)
-            f_el.append(den_el)
-            parent.append(f_el)
-        elif kind == "sub":
-            sub_wrap = _m_elem("sSub")
-            e_el = _m_elem("e")
-            sub_el = _m_elem("sub")
-            _nodes_to_omml(e_el, [node["base"]], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            _nodes_to_omml(sub_el, node["sub"], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            sub_wrap.append(e_el)
-            sub_wrap.append(sub_el)
-            parent.append(sub_wrap)
-        elif kind == "sup":
-            sup_wrap = _m_elem("sSup")
-            e_el = _m_elem("e")
-            sup_el = _m_elem("sup")
-            _nodes_to_omml(e_el, [node["base"]], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            _nodes_to_omml(sup_el, node["sup"], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            sup_wrap.append(e_el)
-            sup_wrap.append(sup_el)
-            parent.append(sup_wrap)
-        elif kind == "subsup":
-            ss_wrap = _m_elem("sSubSup")
-            e_el = _m_elem("e")
-            sub_el = _m_elem("sub")
-            sup_el = _m_elem("sup")
-            _nodes_to_omml(e_el, [node["base"]], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            _nodes_to_omml(sub_el, node["sub"], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            _nodes_to_omml(sup_el, node["sup"], color=color, bold=bold, force_roman=force_roman, underline=underline)
-            ss_wrap.append(e_el)
-            ss_wrap.append(sub_el)
-            ss_wrap.append(sup_el)
-            parent.append(ss_wrap)
+    size_pt: float = 12.0,
+) -> etree._Element:
+    """Deep-copy and polish a Pandoc <m:oMath> into schema-valid, publication-grade Word OMML."""
+    om = copy.deepcopy(om_raw)
+    color_hex = str(color)
+    size_half_pt = str(int(round(size_pt * 2)))
 
+    # 1. Replace Pandoc's floating U+203E overline with Word's combining macron U+0304 for tight \bar{}
+    for chr_el in om.findall(f".//{{{MATH_NS}}}accPr/{{{MATH_NS}}}chr"):
+        if chr_el.get(f"{{{MATH_NS}}}val") == "\u203e":
+            chr_el.set(f"{{{MATH_NS}}}val", "\u0304")
 
-def _flatten_script_text(lnode: list[dict[str, Any]]) -> list[tuple[str, bool, bool]]:
-    """Flatten simple subscript/superscript nodes into (text, is_bold, is_italic) tuples."""
-    lout: list[tuple[str, bool, bool]] = []
-    for node in lnode:
-        kind = node["kind"]
-        if kind == "char":
-            ch = "\u2212" if node["text"] == "-" else node["text"]
-            is_it = ch.isalpha() and ch.isascii()
-            lout.append((ch, False, is_it))
-        elif kind == "sym":
-            lout.append((node["text"], False, False))
-        elif kind == "group":
-            lout.extend(_flatten_script_text(node["nodes"]))
-        elif kind == "styled":
-            st = node["style"]
-            for txt, b, _it in _flatten_script_text(node["nodes"]):
-                lout.append((txt, b or (st == "bold"), False if st in ("roman", "bold") else _it))
-        elif kind == "sup":
-            # Handles nested 30^\circ inside \mathbf{b}_{30^\circ} -> "30°"
-            lout.extend(_flatten_script_text([node["base"]]))
-            lout.extend(_flatten_script_text(node["sup"]))
-        elif kind == "sub":
-            lout.extend(_flatten_script_text([node["base"]]))
-            lout.extend(_flatten_script_text(node["sub"]))
-    return lout
+    # 2. Fix Pandoc's <m:nor/>+<m:sty/> schema conflict and restore upright bold for \mathbf{}
+    use_upright_bf = (r"\mathbf" in latex_expr) and (r"\boldsymbol" not in latex_expr) and (r"\bm" not in latex_expr)
+    for mr in om.findall(f".//{{{MATH_NS}}}r"):
+        mrpr = mr.find(f"{{{MATH_NS}}}rPr")
+        if mrpr is not None:
+            has_nor = mrpr.find(f"{{{MATH_NS}}}nor") is not None
+            sty = mrpr.find(f"{{{MATH_NS}}}sty")
+            if has_nor and sty is not None:
+                # OOXML CT_RPR forbids <m:sty> when <m:nor/> (normal text) is set
+                mrpr.remove(sty)
+            elif use_upright_bf and sty is not None and sty.get(f"{{{MATH_NS}}}val") == "bi":
+                sty.set(f"{{{MATH_NS}}}val", "b")
 
+        old_wrpr = mr.find(f"{{{WORD_NS}}}rPr")
+        if old_wrpr is not None:
+            mr.remove(old_wrpr)
+        wrpr = _make_omml_wrpr(color_hex=color_hex, size_half_pt=size_half_pt, bold=bold, underline=underline)
+        mr.insert(1 if mrpr is not None else 0, wrpr)
 
-def _nodes_to_tnr_runs(
-    para,
-    lnode: list[dict[str, Any]],
-    color: RGBColor,
-    bold: bool = False,
-    italic_context: bool = False,
-    underline: bool = False,
-    force_roman: bool = False,
-) -> None:
-    """Emit simple math AST nodes as crisp Times New Roman runs with native w:vertAlign."""
-    lbin_ops = {"=", "+", "\u2212", "\u2264", "\u2265", "<", ">", "\u2248", "\u2225", "\u22a5", "\u2192", "\u2190"}
-    for idx, node in enumerate(lnode):
-        kind = node["kind"]
-        if kind == "char":
-            ch = node["text"]
-            if ch == "-":
-                # Unary minus at start or right after '(' / '=' / '<' / '>' / ',' vs binary minus
-                prev_k = lnode[idx - 1]["kind"] if idx > 0 else None
-                prev_t = lnode[idx - 1].get("text", "") if idx > 0 else ""
-                is_unary = idx == 0 or (prev_k in ("char", "sym") and prev_t in ("(", "[", "=", "<", ">", ","))
-                txt = "\u2212" if is_unary else " \u2212 "
-                emit_safe_text(para, txt, color=color, bold=bold, italic=italic_context, underline=underline)
-            elif ch in ("=", "+", "<", ">"):
-                prev_k = lnode[idx - 1]["kind"] if idx > 0 else None
-                prev_t = lnode[idx - 1].get("text", "") if idx > 0 else ""
-                is_unary_cmp = ch in ("<", ">") and (idx == 0 or (prev_k in ("char", "sym") and prev_t == "("))
-                txt = ch if is_unary_cmp else f" {ch} "
-                emit_safe_text(para, txt, color=color, bold=bold, italic=italic_context, underline=underline)
-            elif ch == ",":
-                emit_safe_text(para, ", ", color=color, bold=bold, italic=italic_context, underline=underline)
-            else:
-                is_var = (not force_roman) and ch.isalpha() and ch.isascii()
-                emit_safe_text(
-                    para,
-                    ch,
-                    color=color,
-                    bold=bold,
-                    italic=(italic_context or is_var),
-                    underline=underline,
+    # 3. Attach <m:ctrlPr> to math construct properties so fraction bars, overbars, and radicals inherit color/size
+    for pr_tag in ("accPr", "fPr", "sSubPr", "sSupPr", "sSubSupPr", "radPr", "dPr", "barPr"):
+        for pr_el in om.findall(f".//{{{MATH_NS}}}{pr_tag}"):
+            if pr_el.find(f"{{{MATH_NS}}}ctrlPr") is None:
+                ctrl = etree.SubElement(pr_el, f"{{{MATH_NS}}}ctrlPr")
+                ctrl.append(
+                    _make_omml_wrpr(color_hex=color_hex, size_half_pt=size_half_pt, bold=bold, underline=underline)
                 )
-        elif kind == "sym":
-            sym = node["text"]
-            if sym in lbin_ops and idx > 0 and idx + 1 < len(lnode):
-                # Keep compact spacing around \parallel inside subscripts or when preceded by space
-                sym_out = f" {sym} " if sym not in ("\u2212",) else sym
-            else:
-                sym_out = sym
-            emit_safe_text(para, sym_out, color=color, bold=bold, italic=italic_context, underline=underline)
-        elif kind == "group":
-            _nodes_to_tnr_runs(
-                para,
-                node["nodes"],
-                color=color,
-                bold=bold,
-                italic_context=italic_context,
-                underline=underline,
-                force_roman=force_roman,
-            )
-        elif kind == "styled":
-            st = node["style"]
-            _nodes_to_tnr_runs(
-                para,
-                node["nodes"],
-                color=color,
-                bold=(bold or st == "bold"),
-                italic_context=italic_context,
-                underline=underline,
-                force_roman=(force_roman or st in ("roman", "bold")),
-            )
-        elif kind == "sub":
-            _nodes_to_tnr_runs(
-                para,
-                [node["base"]],
-                color=color,
-                bold=bold,
-                italic_context=italic_context,
-                underline=underline,
-                force_roman=force_roman,
-            )
-            for txt, b_sub, it_sub in _flatten_script_text(node["sub"]):
-                emit_safe_text(
-                    para,
-                    txt,
-                    color=color,
-                    bold=(bold or b_sub),
-                    italic=(italic_context or it_sub),
-                    underline=underline,
-                    vert_align="sub",
-                )
-        elif kind == "sup":
-            _nodes_to_tnr_runs(
-                para,
-                [node["base"]],
-                color=color,
-                bold=bold,
-                italic_context=italic_context,
-                underline=underline,
-                force_roman=force_roman,
-            )
-            for txt, b_sup, it_sup in _flatten_script_text(node["sup"]):
-                # Keep degree symbol upright at normal baseline if used standalone like 30^\circ
-                if txt == "\u00b0":
-                    emit_safe_text(para, txt, color=color, bold=bold, italic=italic_context, underline=underline)
-                else:
-                    emit_safe_text(
-                        para,
-                        txt,
-                        color=color,
-                        bold=(bold or b_sup),
-                        italic=(italic_context or it_sup),
-                        underline=underline,
-                        vert_align="sup",
-                    )
+    return om
 
 
 def append_math_to_paragraph(
     para,
     latex_expr: str,
+    dict_omml: dict[str, etree._Element],
     color: RGBColor = RGB_BLACK,
     bold: bool = False,
-    italic_context: bool = False,
     underline: bool = False,
 ) -> None:
-    """Render one inline LaTeX math expression into native Word XML (TNR vertAlign or OMML)."""
-    lnode = parse_math_nodes(latex_expr.strip())
-    if has_omml_construct(lnode):
-        omath = _m_elem("oMath")
-        _nodes_to_omml(omath, lnode, color=color, bold=bold, force_roman=False, underline=underline)
-        para._p.append(omath)
-    else:
-        _nodes_to_tnr_runs(
-            para,
-            lnode,
-            color=color,
-            bold=bold,
-            italic_context=italic_context,
-            underline=underline,
-        )
+    """Append a Pandoc-converted, styled Word OMML <m:oMath> inline to a paragraph."""
+    key = latex_expr.strip()
+    if key not in dict_omml:
+        fail(f"Formula missing from batch OMML cache: ${key}$")
+    om = style_omml_element(dict_omml[key], latex_expr=key, color=color, bold=bold, underline=underline)
+    para._p.append(om)
+
+
+def append_display_equation(
+    doc: Document,
+    latex_expr: str,
+    dict_omml: dict[str, etree._Element],
+    color: RGBColor = RGB_BLACK,
+) -> None:
+    """Append a centered display equation (<m:oMathPara><m:oMath>...</m:oMath></m:oMathPara>)."""
+    key = latex_expr.strip()
+    if key not in dict_omml:
+        fail(f"Display formula missing from batch OMML cache: $${key}$$")
+    para = doc.add_paragraph()
+    configure_paragraph(para, align=WD_ALIGN_PARAGRAPH.CENTER, space_before_pt=3.0, space_after_pt=3.0)
+    om_para = etree.Element(f"{{{MATH_NS}}}oMathPara")
+    om = style_omml_element(dict_omml[key], latex_expr=key, color=color, bold=False, underline=False)
+    om_para.append(om)
+    para._p.append(om_para)
 
 
 # ---------------------------------------------------------------------------
 # Inline Markdown / HTML rich-text parser
 # ---------------------------------------------------------------------------
 
-RE_INLINE_TOKEN = re.compile(
-    r"(<br\s*/?>|"
-    r"<span\s+style=\"color:(#[0-9A-Fa-f]{6})\">|"
-    r"</span>|"
-    r"<u>|</u>|"
-    r"<i>|</i>|"
-    r"\*\*|"
-    r"(?<!\*)\*(?!\*)|"
-    r"\$[^$\n]+\$|"
-    r"`[^`\n]+`)"
-)
-
 
 def append_rich_text(
     para,
     text: str,
+    dict_omml: dict[str, etree._Element],
     base_color: RGBColor = RGB_BLACK,
     base_bold: bool = False,
     base_italic: bool = False,
@@ -750,7 +572,7 @@ def append_rich_text(
     keep_diff_red: bool = False,
     is_closing_line: bool = False,
 ) -> None:
-    """Parse inline HTML spans, bold/italic/underline, backticks, and $...$ math into Word runs."""
+    """Parse inline HTML spans, bold/italic/underline, backticks, and $...$ math into Word XML."""
     lcolor_stack = [base_color]
     bold = base_bold
     italic = base_italic
@@ -810,9 +632,9 @@ def append_rich_text(
             append_math_to_paragraph(
                 para,
                 tok[1:-1],
+                dict_omml=dict_omml,
                 color=lcolor_stack[-1],
                 bold=bold,
-                italic_context=italic,
                 underline=underline,
             )
         elif tok.startswith("`") and tok.endswith("`"):
@@ -839,22 +661,30 @@ def append_rich_text(
 def format_caption_markdown(caption_md: str, keep_diff_red: bool = False) -> str:
     """Normalize caption markdown to AM style: bold 'Fig. R<N>. <first sentence>.' and subpanel tags."""
     s = caption_md.strip()
-    # Strip temporary diff red spans inside captions unless explicitly requested
     if not keep_diff_red:
         s = re.sub(r'<span style="color:#D93025">(.*?)</span>', r"\1", s)
-    # Remove outer ** around just Fig. R<N>. so we can bold the entire title sentence cleanly
     m = re.match(r"^\*\*(Fig\.\s*R\d+\.)\*\*\s*(.+)$", s)
     if not m:
         return s
     fig_tag, rest = m.group(1), m.group(2)
-    # Split at first sentence-ending period before panel descriptions "(a" or end
     m_sent = re.match(r"^(.*?\.)\s+(\([a-z][^)]*\).*)$", rest)
     if m_sent:
         title_sent, body = m_sent.group(1), m_sent.group(2)
-        # Bold panel identifiers like (a), (a–d), (d, e), (e–h)
         body = re.sub(r"(\([a-z](?:[–\-][a-z]|,\s*[a-z])*\))", r"**\1**", body)
         return f"**{fig_tag} {title_sent}** {body}"
     return f"**{fig_tag} {rest}**"
+
+
+def truncate_closing_tail(closing_html: str) -> str:
+    """Truncate a red-underlined closing sentence right after ', we' and append '…'."""
+    m_wrap = re.match(r'^(<u><span style="color:#D93025">)(.*?)(</span></u>)$', closing_html.strip(), flags=re.S)
+    if not m_wrap:
+        return closing_html
+    prefix, inner, suffix = m_wrap.group(1), m_wrap.group(2), m_wrap.group(3)
+    m_head = re.match(r"^(.*?,\s*we)\b", inner)
+    if not m_head:
+        return closing_html
+    return f"{prefix}{m_head.group(1)} \u2026{suffix}"
 
 
 # ---------------------------------------------------------------------------
@@ -865,7 +695,6 @@ def format_caption_markdown(caption_md: str, keep_diff_red: bool = False) -> str
 def parse_markdown_rl(path_md: Path) -> dict[str, Any]:
     """Parse Markdown Response Letter into cover blocks and per-reviewer structured items."""
     text = path_md.read_text(encoding="utf-8")
-    # Split into blank-line-separated blocks
     lraw_blocks = [b.strip() for b in re.split(r"\r?\n\s*\r?\n", text) if b.strip()]
 
     title = "Point-by-point Response to the Reviewers"
@@ -908,12 +737,10 @@ def parse_markdown_rl(path_md: Path) -> dict[str, Any]:
         if blk == "---":
             continue
         if blk.startswith("### "):
-            # Skip optional Chinese sub-headings like ### R1-1
             continue
 
         is_rev_quote = blk.startswith('<span style="color:#2F5496"><i>')
         if is_rev_quote:
-            # Look ahead to distinguish general evaluation vs numbered question
             nxt_blk = None
             for j in range(idx + 1, len(lraw_blocks)):
                 cand = lraw_blocks[j]
@@ -951,6 +778,37 @@ def parse_markdown_rl(path_md: Path) -> dict[str, Any]:
     }
 
 
+def collect_all_formulas(dict_parsed: dict[str, Any], skip_cover: bool, set_include: set[str] | None) -> list[str]:
+    """Collect every inline $...$ and display $$...$$ formula that will be rendered."""
+    lformula: list[str] = []
+
+    def _scan_text(txt: str | None) -> None:
+        if not txt:
+            return
+        m_disp = RE_DISPLAY_MATH.match(txt.strip())
+        if m_disp:
+            lformula.append(m_disp.group(1))
+            return
+        for m in RE_INLINE_MATH.finditer(txt):
+            lformula.append(m.group(1))
+
+    if not skip_cover:
+        for blk in dict_parsed["cover"]:
+            _scan_text(blk)
+        for blk in dict_parsed["signature"]:
+            _scan_text(blk)
+
+    for rev in dict_parsed["reviewers"]:
+        _scan_text(rev["general_comment"])
+        _scan_text(rev["general_thanks"])
+        for item in rev["items"]:
+            _scan_text(item["question"])
+            if (set_include is None) or (item["id"] in set_include):
+                for blk in item["response_blocks"]:
+                    _scan_text(blk)
+    return lformula
+
+
 def add_inline_figure(doc: Document, path_img: Path) -> None:
     """Insert a centered inline figure scaled cleanly to usable width and height with keep_with_next."""
     if not path_img.exists():
@@ -984,12 +842,17 @@ def add_inline_figure(doc: Document, path_img: Path) -> None:
 def add_reviewer_quote_paragraphs(
     doc: Document,
     quote_html: str,
+    dict_omml: dict[str, etree._Element],
+    first_para_style: str | None = None,
     keep_with_next_last: bool = True,
     keep_together_all: bool = False,
     keep_diff_red: bool = False,
 ) -> None:
-    """Split <br> inside reviewer quotes into distinct paragraphs to avoid justified soft-break stretching."""
-    # Unwrap outer <span style="color:#2F5496"><i>...</i></span> if present so each paragraph is self-contained
+    """Split <br> inside reviewer quotes into distinct paragraphs to avoid justified soft-break stretching.
+
+    When `first_para_style="Heading 2"`, the opening paragraph of each Question appears in Word's
+    Navigation Pane under its Reviewer #N Heading 1, while keeping the exact 12 pt dark-blue italic look.
+    """
     m_wrap = re.match(r'^<span style="color:#2F5496"><i>(.*)</i></span>$', quote_html.strip(), flags=re.S)
     if m_wrap:
         lparts = [p.strip() for p in re.split(r"<br\s*/?>\s*\r?\n?", m_wrap.group(1)) if p.strip()]
@@ -999,14 +862,15 @@ def add_reviewer_quote_paragraphs(
 
     for pidx, part_html in enumerate(lwraps):
         is_last = pidx == len(lwraps) - 1
-        p = doc.add_paragraph()
+        use_style = first_para_style if (pidx == 0 and first_para_style) else None
+        p = doc.add_paragraph(style=use_style) if use_style else doc.add_paragraph()
         configure_paragraph(
             p,
             align=WD_ALIGN_PARAGRAPH.JUSTIFY,
             keep_with_next=(keep_with_next_last if is_last else True),
             keep_together=keep_together_all,
         )
-        append_rich_text(p, part_html, keep_diff_red=keep_diff_red)
+        append_rich_text(p, part_html, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
 
 
 def build_word_rl(
@@ -1016,10 +880,14 @@ def build_word_rl(
     set_include: set[str] | None = None,
     keep_diff_red: bool = False,
     reviewer_page_break: bool = True,
+    blank_closing_tail: bool = False,
     custom_title: str | None = None,
 ) -> dict[str, Any]:
     """Build the formatted .docx Response Letter and return summary metrics."""
     dict_parsed = parse_markdown_rl(path_md)
+    lformula = collect_all_formulas(dict_parsed, skip_cover=skip_cover, set_include=set_include)
+    dict_omml = batch_convert_latex_to_omml(lformula)
+
     doc = Document()
 
     # Configure A4 page & margins
@@ -1034,22 +902,10 @@ def build_word_rl(
     sec.footer_distance = Cm(1.75)
     add_page_number_footer(sec)
 
-    # Set Normal style baseline to Times New Roman 12 pt
-    normal_style = doc.styles["Normal"]
-    normal_style.font.name = "Times New Roman"
-    normal_style.font.size = Pt(12.0)
-    normal_style.font.color.rgb = RGB_BLACK
-    rpr_norm = normal_style.element.get_or_add_rPr()
-    rfonts_norm = rpr_norm.find(qn("w:rFonts"))
-    if rfonts_norm is None:
-        rfonts_norm = OxmlElement("w:rFonts")
-        rpr_norm.insert(0, rfonts_norm)
-    rfonts_norm.set(qn("w:ascii"), "Times New Roman")
-    rfonts_norm.set(qn("w:hAnsi"), "Times New Roman")
-    rfonts_norm.set(qn("w:cs"), "Times New Roman")
-    rfonts_norm.set(qn("w:eastAsia"), "宋体")
+    configure_base_styles(doc)
+    ensure_math_settings(doc)
 
-    # Document title (AM style: 12 pt bold, left/justify, followed by 1 empty paragraph)
+    # Document title (AM style: 12 pt bold, left, followed by 1 empty paragraph)
     p_title = doc.add_paragraph()
     configure_paragraph(p_title, align=WD_ALIGN_PARAGRAPH.LEFT, keep_with_next=True)
     emit_safe_text(p_title, custom_title or dict_parsed["title"], bold=True)
@@ -1060,18 +916,24 @@ def build_word_rl(
         for blk in dict_parsed["cover"]:
             p = doc.add_paragraph()
             configure_paragraph(p, align=WD_ALIGN_PARAGRAPH.JUSTIFY)
-            append_rich_text(p, blk.replace("  \n", "<br>").replace("\n", "<br>"), keep_diff_red=keep_diff_red)
+            append_rich_text(
+                p,
+                blk.replace("  \n", "<br>").replace("\n", "<br>"),
+                dict_omml=dict_omml,
+                keep_diff_red=keep_diff_red,
+            )
         doc.add_paragraph()
 
     n_filled = 0
     n_blank = 0
     n_images = 0
+    n_q_headings = 0
 
     for rev_idx, rev in enumerate(dict_parsed["reviewers"]):
         if rev_idx > 0 and reviewer_page_break:
             doc.add_page_break()
 
-        # Reviewer #N Heading 1 overridden to AM style (12 pt bold + single underline)
+        # Reviewer #N Heading 1 (outlineLvl=0, 12 pt bold + single underline)
         p_rev = doc.add_paragraph(style="Heading 1")
         configure_paragraph(p_rev, align=WD_ALIGN_PARAGRAPH.LEFT, keep_with_next=True)
         emit_safe_text(p_rev, rev["heading"], color=RGB_BLACK, bold=True, underline=True)
@@ -1080,6 +942,8 @@ def build_word_rl(
             add_reviewer_quote_paragraphs(
                 doc,
                 rev["general_comment"],
+                dict_omml=dict_omml,
+                first_para_style=None,
                 keep_with_next_last=bool(rev["general_thanks"]),
                 keep_together_all=False,
                 keep_diff_red=keep_diff_red,
@@ -1088,7 +952,7 @@ def build_word_rl(
         if rev["general_thanks"]:
             p_gt = doc.add_paragraph()
             configure_paragraph(p_gt, align=WD_ALIGN_PARAGRAPH.JUSTIFY)
-            append_rich_text(p_gt, rev["general_thanks"], keep_diff_red=keep_diff_red)
+            append_rich_text(p_gt, rev["general_thanks"], dict_omml=dict_omml, keep_diff_red=keep_diff_red)
 
         if rev["general_comment"] or rev["general_thanks"]:
             doc.add_paragraph()
@@ -1100,14 +964,18 @@ def build_word_rl(
 
             include_resp = (set_include is None) or (item_id in set_include)
 
-            # Reviewer question verbatim (split <br> into real paragraphs so justify never stretches lines)
+            # Reviewer question verbatim: opening paragraph uses Heading 2 for Word Navigation Pane
             add_reviewer_quote_paragraphs(
                 doc,
                 item["question"],
+                dict_omml=dict_omml,
+                first_para_style="Heading 2",
                 keep_with_next_last=True,
                 keep_together_all=(not include_resp),
                 keep_diff_red=keep_diff_red,
             )
+            n_q_headings += 1
+
             if not include_resp:
                 n_blank += 1
                 p_blank = doc.add_paragraph()
@@ -1120,6 +988,12 @@ def build_word_rl(
             lresp_blks = item["response_blocks"]
             for bidx, blk in enumerate(lresp_blks):
                 nxt_is_quote = (bidx + 1 < len(lresp_blks)) and lresp_blks[bidx + 1].startswith("> ")
+
+                m_disp = RE_DISPLAY_MATH.match(blk.strip())
+                if m_disp:
+                    append_display_equation(doc, m_disp.group(1), dict_omml=dict_omml)
+                    continue
+
                 m_img = re.match(r"^!\[([^\]]+)\]\(([^)]+)\)$", blk)
                 if m_img:
                     path_img = (path_md.parent / m_img.group(2)).resolve()
@@ -1138,10 +1012,10 @@ def build_word_rl(
                     )
                     cap_clean = re.sub(r"\*\*<span[^>]*>(Fig\.\s*R\d+\.)</span>\*\*", r"**\1**", blk)
                     cap_fmt = format_caption_markdown(cap_clean, keep_diff_red=keep_diff_red)
-                    append_rich_text(p_cap, cap_fmt, keep_diff_red=keep_diff_red)
+                    append_rich_text(p_cap, cap_fmt, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
                     continue
 
-                if blk.startswith("<u><span style=\"color:#D93025\">") and blk.endswith("</span></u>"):
+                if blk.startswith('<u><span style="color:#D93025">') and blk.endswith("</span></u>"):
                     p_cl = doc.add_paragraph()
                     configure_paragraph(
                         p_cl,
@@ -1149,7 +1023,14 @@ def build_word_rl(
                         first_line_cm=FIRST_LINE_INDENT_CM,
                         keep_with_next=nxt_is_quote,
                     )
-                    append_rich_text(p_cl, blk, keep_diff_red=True, is_closing_line=True)
+                    closing_out = truncate_closing_tail(blk) if blank_closing_tail else blk
+                    append_rich_text(
+                        p_cl,
+                        closing_out,
+                        dict_omml=dict_omml,
+                        keep_diff_red=True,
+                        is_closing_line=True,
+                    )
                     continue
 
                 if blk.startswith("> "):
@@ -1165,7 +1046,7 @@ def build_word_rl(
                         keep_together=False,
                     )
                     add_left_accent_border(p_qt, hex_color="0070C0")
-                    append_rich_text(p_qt, quote_text, keep_diff_red=keep_diff_red)
+                    append_rich_text(p_qt, quote_text, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
                     continue
 
                 # Regular response paragraph
@@ -1179,22 +1060,29 @@ def build_word_rl(
                     align=WD_ALIGN_PARAGRAPH.JUSTIFY,
                     first_line_cm=0.0 if is_first else FIRST_LINE_INDENT_CM,
                 )
-                append_rich_text(p_body, blk, keep_diff_red=keep_diff_red)
+                append_rich_text(p_body, blk, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
 
     if not skip_cover and dict_parsed["signature"]:
         doc.add_paragraph()
         for blk in dict_parsed["signature"]:
             p_sig = doc.add_paragraph()
             configure_paragraph(p_sig, align=WD_ALIGN_PARAGRAPH.LEFT)
-            append_rich_text(p_sig, blk.replace("  \n", "<br>").replace("\n", "<br>"), keep_diff_red=keep_diff_red)
+            append_rich_text(
+                p_sig,
+                blk.replace("  \n", "<br>").replace("\n", "<br>"),
+                dict_omml=dict_omml,
+                keep_diff_red=keep_diff_red,
+            )
 
     path_out.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(path_out))
     return {
         "path_out": str(path_out),
         "reviewers": len(dict_parsed["reviewers"]),
+        "question_headings": n_q_headings,
         "filled_items": n_filled,
         "blank_items": n_blank,
+        "unique_formulas": len(dict_omml),
         "images": n_images,
     }
 
@@ -1220,17 +1108,25 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Do not insert page breaks between Reviewer sections.",
     )
+    parser.add_argument(
+        "-blank_closing_tail",
+        action="store_true",
+        help='Truncate red closing sentences after ", we" with "…" (for drafts before manuscript edits are finalized).',
+    )
     parser.add_argument("-title", default="", help="Optional custom document title.")
     return parser.parse_args()
 
 
 def main() -> None:
+    ### check
     args = parse_args()
     path_in = Path(args.input).resolve()
     path_out = Path(args.output).resolve()
     if not path_in.exists():
         fail(f"Input Markdown not found: {path_in}")
+    ### to here
 
+    ### prepare
     set_include: set[str] | None = None
     if args.include_items.strip():
         set_include = {tok.strip().upper() for tok in args.include_items.split(",") if tok.strip()}
@@ -1240,7 +1136,11 @@ def main() -> None:
     print(f"📁 Output: {path_out}")
     if set_include is not None:
         print(f"📍 Included Responses: {sorted(set_include)} (all other questions keep verbatim prompt + blank Response)")
+    if args.blank_closing_tail:
+        print('📍 Closing sentence mode: truncate after ", we" with "…" (source Markdown untouched)')
+    ### to here
 
+    ### main
     dict_res = build_word_rl(
         path_md=path_in,
         path_out=path_out,
@@ -1248,12 +1148,17 @@ def main() -> None:
         set_include=set_include,
         keep_diff_red=args.keep_diff_red,
         reviewer_page_break=not args.no_reviewer_page_break,
+        blank_closing_tail=args.blank_closing_tail,
         custom_title=args.title or None,
     )
     print(
-        f"🎉 Done: {dict_res['reviewers']} reviewers, {dict_res['filled_items']} filled responses, "
-        f"{dict_res['blank_items']} blank responses, {dict_res['images']} inline images -> {dict_res['path_out']}"
+        f"🎉 Done: {dict_res['reviewers']} reviewers (Heading 1), "
+        f"{dict_res['question_headings']} question headings (Heading 2), "
+        f"{dict_res['filled_items']} filled / {dict_res['blank_items']} blank responses, "
+        f"{dict_res['unique_formulas']} unique LaTeX->OMML equations, "
+        f"{dict_res['images']} inline images -> {dict_res['path_out']}"
     )
+    ### to here
 
 
 if __name__ == "__main__":
