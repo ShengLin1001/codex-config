@@ -71,12 +71,10 @@ chmod 700 "$path_profile"
 # Why 0600 JSON instead of login.keychain-db: on a headless / locked-screen Mac
 # mini, non-interactive SSH & unattended Dot jobs hit errSecInteractionNotAllowed
 # (-25308) whenever login.keychain-db auto-locks.
+# Use `python3 -c` (not a heredoc) so stdin stays free for piped credentials.
 save_credential_0600() {
-    python3 - "$path_credential" <<'PY'
-import json
-import os
-import sys
-
+    python3 -c '
+import json, os, sys
 raw = sys.stdin.buffer.read().decode("utf-8")
 username, sep, password = raw.partition("\0")
 username = username.strip("\r\n")
@@ -84,7 +82,6 @@ password = password.strip("\r\n")
 if not sep or not username or not password:
     print("❌ ERROR: WebVPN 账号或密码为空，未写入凭据。", file=sys.stderr)
     raise SystemExit(1)
-
 path_out = sys.argv[1]
 fd = os.open(path_out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
@@ -92,7 +89,7 @@ with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
     fh.write("\n")
 os.chmod(path_out, 0o600)
 print(f"✅ WebVPN 凭据已以 0600 权限写入：{path_out}（账号 {len(username)} 字符，密码 {len(password)} 字符）")
-PY
+' "$path_credential"
 }
 
 if [[ "$init_creds_stdin" == true ]]; then
