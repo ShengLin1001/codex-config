@@ -11,12 +11,14 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 
 1. **单条回复完全独立自洽**：
    - **严禁跨审稿人互引**（绝不写 `see Response to Reviewer #X`、`详见对审稿人 X 的回复`）。每位审稿人通常只看自己的问题区，若多位审稿人问到相近问题，在各自回复中独立、简明地完整作答；若需展示同一张图，在各自回复下按全篇顺序独立重编号放图，不写“重复附上”。
+   - **单问首次出现即定义符号/公式**：每条回复既然独立阅读，凡该问内用到的关键符号、缩写或判据公式（如 `FCC-HCP energy reversal ($\Delta E^{\mathrm{H-F}} = 0$)`、`Fermi level ($E_F$)`、`unstable stacking fault energy $\gamma_{\mathrm{usf}}$`），必须在该条回复**第一次提到对应概念时**附上定义，不可拖到后文才补写，也不得默认审稿人看过其他问题。
    - **允许且鼓励定位正文修改位置**（如 `(Section 3.2, Figs. 5 and 6)`、`(Page 11, Lines 423–425)`）；讨论正文已有图时，必要时可直接裁取或自由组合正文对应子图嵌入回复信，方便审稿人就地对照。
 2. **说人话，禁造自创术语，不随意省略**：
    - 只使用目标稿 `manuscript.md`、本组前作已定义的术语，或领域公认词汇；优先直接复用审稿人原问中的关键词（如 `Lattice fitting`、`reconstructed local distributions`）。严禁自造生硬复合黑话或口语化比喻（如“原子桥”、“倒 V 型”、“peak at”、“linked to”）。
    - 宁可保留必要限定词与变量前缀（如 `critical lattice constant for the FCC-HCP energy reversal`、`Ag ($a_{\parallel,1} = 2.60\text{–}3.10\text{ \AA}$)`），也不要为省字省略变量名或在正文中滥用非正式 `vs.` 缩写。
-3. **数据图引用前置与括号克制**：
-   - 展开描述数据图走势或机制示意图时，图引用优先放句首（`As shown in Fig. R1(e–h), ...` / `As illustrated in Fig. R13(b), ...`），不习惯性地把核心数据图挂在句尾括注 `(Fig. RX)`。
+3. **数据图引用位置、图序推进与括号克制**：
+   - 展开描述数据图走势、曲线对比或机理示意图时，图引用优先放句首（`As shown in Fig. R1(e–h), ...` / `As illustrated in Fig. R13(b), ...`），不习惯性地把核心数据图挂在句尾括注 `(Fig. RX)`；**但仅指明补充图件/分量图的提供位置时，用自然介词短语放句末更顺畅**（如 `The corresponding normal and shear strain components (...) are provided for all four films in Fig. R2.`），切勿强行倒装。
+   - 解读多面板组合图时，正文叙述须严格按照图面板编号顺序推进（如 `(a–c) → (d, e) → (f, g)`），不来回跳号指代。
    - 括号仅用于正文/SI 定位、简短符号定义或极简并列数值，严禁在括号内塞完整补充句或两层嵌套说明。
 4. **紧扣原问，不跑题、不抖露内部黑盒**：
    - 审稿人问哪几个因素就直答哪几个，不自行发散或绕回未问及的因果；展示新方法或路径对比时，**先给已知基准态验证**，再给非平衡态新结果。
@@ -40,8 +42,8 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 
 ## 交付前自检
 
-- [ ] 全文零跨审稿人互引（无 `see Response to Reviewer` / `见审稿人 X`）；跨审稿人共用图均独立顺序重编号。
-- [ ] 全文说人话、无自造术语、无随意省略变量名/限定词；核心数据图引用优先句首 `As shown/illustrated in Fig. ...`。
+- [ ] 全文零跨审稿人互引（无 `see Response to Reviewer` / `见审稿人 X`）；跨审稿人共用图均独立顺序重编号；每问首次出现的关键符号/判据公式均已就地定义。
+- [ ] 全文说人话、无自造术语、无随意省略变量名/限定词；展开数据图优先句首 `As shown/illustrated in Fig. ...`（仅交代补充图位置可自然放句末）；多面板按图序展开不跳号。
 - [ ] 无频繁括号夹带长解释或双层嵌套括号；紧扣原问，无未问及的内部细枝末节。
 - [ ] 每条改稿收尾句均另起一段、采用 `To comply with your suggestion / comments, ...` 规范句式（标红加下划线）并准确定位改稿处。
 - [ ] 插图均符合 `p-plot-figure`（无底注灰字、无网格、子图 title 不加粗且字号匹配轴字体、主刻度 ≤ 7）；无臃肿数据罗列大表。
