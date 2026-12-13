@@ -67,8 +67,8 @@ description: "ALWAYS invoke BEFORE writing or editing any matplotlib plotting co
   `left=1.918`、`top=0.9517`；子图间距 `wspace=3.41 / hspace=2.315`（英寸）。多子图用 `fig_subp=[rows, cols]`，画布按行列自动放大。
 - **字体**：Arial，`fontsize=28`；label `labelpad=15`；`my_plot` 不能在画图前 set xlim/ylim（还没画）。
 - **线与点**：`linewidth=3`、`markersize=20`、`markeredgewidth=3`、`markerfacecolor='white'`、实线 `-`。
-- **刻度**：`direction='in'`，开次刻度（每格 2 分）；主刻度 `length=8 width=3 pad=10`，次刻度 `length=4 width=3`；默认关顶/右刻度。
-- **网格**：开，灰色 `--`，`linewidth=2`。
+- **刻度**：`direction='in'`，开次刻度（每格 2 分）；主刻度 `length=8 width=3 pad=10`，次刻度 `length=4 width=3`；默认关顶/右刻度；**横纵轴主刻度数均 ≤ 7**（硬标准，用 `MaxNLocator(nbins=5)` 或 `MultipleLocator` 控制，防止拥挤）。
+- **网格**：默认关（`grid=False` / `axes_grid=False`）；仅确需辅助读数时显式开启（灰色 `--`、`linewidth=2`）。
 - **图例**：`loc='upper right'`、`fontsize=24`、`borderpad=0`、`labelspacing/columnspacing=0.5`；
   画完**必须** `general_modify_legend(legend)`（方框 Square、`pad=0.5`、边线 `2.5` 黑、白底、不透明）。
 - **数学字体**：`mathtext` custom + Arial，默认斜体 `it`。
@@ -99,9 +99,17 @@ description: "ALWAYS invoke BEFORE writing or editing any matplotlib plotting co
 - 标注：`add_arrow`、`add_color_band`、`add_circle_number`、`general_adjust_text`（自动避让防重叠）。
 - 命名规律：画布/工作流 `my_plot_*`、样式修饰 `general_*`、标注 `add_*`、采色 `generate_*`、自省 `get_*/check_*`。
 
+## 出版级美观与去 AI 痕迹（硬标准）
+
+- **主刻度 ≤ 7**：每幅子图的 x 轴与 y 轴主刻度数均不超过 7 个，保持视觉通透。
+- **严禁底部灰色小字脚注**：不往图外底部塞解释性灰色说明文字（参数与口径放图注，不放图内）。
+- **克制标注与标题**：不堆叠花哨带箭头的说明框、不给普通曲线图铺花哨背景底色；子图标题只保留 2–4 词（如 `Au (FCC)`、`Cu`），不写一整句长标题；图例尽量合并为清爽单框，不分散成多框互相挤压。
+- **多子图正式拼版**：用于论文正文或审稿回复信的多面板组合图（尤其含显微图、示意图或不同纵横比面板时），优先用 `matplotlib` 导出干净单图（无网格、无外标题、主刻度 ≤ 7），再通过 PPT 精确对齐拼版并高清导出（沿用目标稿无括号小写左上外侧子图编号 `a, b, c...` 与统一样式）。
+
 ## 交付前自检
 
-- [ ] 用了 `my_plot()` 或 `general_set_all_rcParams()`，没从裸 `subplots` 手调样式。
+- [ ] 用了 `my_plot()` 或 `general_set_all_rcParams()`，没从裸 `subplots` 手调样式；默认无网格。
+- [ ] 横纵轴主刻度数均 ≤ 7；无图底灰色小字、无冗余箭头框或花哨底色；标题简短、图例清爽。
 - [ ] 没有无理由地覆盖默认字号/线宽/画布尺寸。
 - [ ] 每个 `ax.legend()` 后都跟了 `general_modify_legend`（或闭包 `lg`）。
 - [ ] 导出用 `fig.savefig(..., bbox_inches='tight')`，没有叠 `fig.tight_layout()`。
