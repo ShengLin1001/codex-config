@@ -151,6 +151,15 @@ WEBVPN_HOME = "https://webvpn.zju.edu.cn/"
 WEBVPN_HOST = "webvpn.zju.edu.cn"
 WEBVPN_SEARCH = 'input[placeholder="输入网址直接访问内网或图书馆资源"]'
 WEBVPN_LOGIN_ATTEMPTED = False
+# Publishers verified to break under ZJU WebVPN path rewriting while direct works.
+WEBVPN_INCOMPATIBLE_HOSTS = ("journals.aps.org", "cell.com", "www.cell.com")
+
+
+def check_webvpn_incompatible(url: str) -> bool:
+    """Return whether URL belongs to a host known to break under ZJU WebVPN."""
+    host = urlsplit(url or "").netloc.lower()
+    return any(host == bad or host.endswith("." + bad)
+               for bad in WEBVPN_INCOMPATIBLE_HOSTS)
 
 
 def check_webvpn_url(url: str) -> bool:
@@ -517,8 +526,25 @@ def find_webvpn_home(context):
 
 
 def get_webvpn_credential(data_dir=None) -> tuple[str, str]:
-    """Read this Windows user's DPAPI-protected credential for the profile."""
-    path_credential = Path(data_dir or DATA_DIR) / "profile" / "webvpn-credential.clixml"
+    """Read this profile's WebVPN credential (DPAPI on Windows, 0600 JSON on POSIX)."""
+    path_profile = Path(data_dir or DATA_DIR) / "profile"
+    if sys.platform != "win32":
+        path_json = path_profile / "webvpn-credential.json"
+        if not path_json.is_file():
+            raise RuntimeError(
+                "WebVPN 凭据未初始化；请运行 bash scripts/start_edge.sh -initialize_credentials")
+        try:
+            dict_cred = json.loads(path_json.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise RuntimeError(f"WebVPN 凭据无法读取：{str(exc)[:80]}") from exc
+        username = str(dict_cred.get("username") or "")
+        password = str(dict_cred.get("password") or "")
+        if not username or not password:
+            raise RuntimeError(
+                "WebVPN 凭据为空；请重新运行 bash scripts/start_edge.sh -initialize_credentials")
+        return username, password
+
+    path_credential = path_profile / "webvpn-credential.clixml"
     if not path_credential.is_file():
         raise RuntimeError("WebVPN 凭据未初始化；请重新运行 scripts/start_edge.ps1")
     script = (
@@ -1186,12 +1212,13 @@ def download_one(endpoint, doi, out_dir, timeout, human_wait, name, title="",
         data, src = cdp_download(endpoint, urls, min(120, timeout))
 
     direct_state = state
-    # WebVPN fallback relies on Windows DPAPI credentials and conflicts with
-    # APS/Cell; skip on non-Windows campus-direct hosts or when -no_webvpn is set.
-    skip_webvpn = no_webvpn or sys.platform != "win32"
+    # Keep direct-first + WebVPN final fallback across both Windows and macOS
+    # (needed by AIP/PNAS), while skipping hosts verified incompatible with WebVPN.
+    incompat_webvpn = check_webvpn_incompatible(publisher_url)
+    skip_webvpn = no_webvpn or incompat_webvpn
     if not data and direct_state != "user_aborted":
         if skip_webvpn:
-            why = "-no_webvpn" if no_webvpn else f"{sys.platform} 校园网直连默认跳过"
+            why = "-no_webvpn" if no_webvpn else f"{urlsplit(publisher_url).netloc} 与 WebVPN 不兼容"
             print(f"   ⏭  直连未取到 PDF，跳过 WebVPN 回退（{why}）")
         else:
             print("   ↪️  直连未取到 PDF，改走浙江大学 WebVPN")
@@ -1374,6 +1401,24 @@ def selftest():
         WEBVPN_HOME + "https/token/file.pdf") == "webvpn_login"
     assert check_webvpn_url(WEBVPN_HOME + "https/token/article")
     assert not check_webvpn_url(WEBVPN_HOME)
+    assert check_webvpn_incompatible("https://journals.aps.org/prb/abstract/10.1103/PhysRevB.88.064104")
+    assert check_webvpn_incompatible("https://www.cell.com/matter/fulltext/S2590-2385(24)00001-0")
+    assert not check_webvpn_incompatible("https://pubs.aip.org/aip/jap/article/137/1/010901/1")
+    assert not check_webvpn_incompatible("https://www.pnas.org/doi/10.1073/pnas.2528037123")
+
+    # POSIX WebVPN credential reader (0600 JSON under profile/)
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as _tmp:
+        _p_prof = Path(_tmp) / "profile"
+        _p_prof.mkdir(parents=True)
+        (_p_prof / "webvpn-credential.json").write_text(
+            json.dumps({"username": "u_test", "password": "p_test"}), encoding="utf-8")
+        _orig_plat = sys.platform
+        sys.platform = "darwin"
+        try:
+            assert get_webvpn_credential(_tmp) == ("u_test", "p_test")
+        finally:
+            sys.platform = _orig_plat
 
     # host rules: the publishers whose advertised link does not serve the file
     assert get_publisher_pdf_url(

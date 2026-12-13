@@ -44,10 +44,12 @@ Windows：
 powershell -NoProfile -File <skill目录>\scripts\start_edge.ps1
 ```
 
-macOS（Mac mini 宿舍校园网直连）：
+macOS（Mac mini 宿舍校园网直连，同样支持直连失败后走 WebVPN 兜底）：
 
 ```bash
 bash <skill目录>/scripts/start_edge.sh
+# 首次录入 WebVPN 凭据（0600 存入 profile/webvpn-credential.json，无锁屏 Keychain 报错）
+bash <skill目录>/scripts/start_edge.sh -initialize_credentials
 ```
 
 > macOS 开启 Clash Verge Rev TUN 模式时，须在全局 `Script.js` 置顶将 `Microsoft Edge` 进程设为 `DIRECT`，否则文章页直连而 `challenges.cloudflare.com` 走代理会导致出口 IP 分裂。
@@ -137,7 +139,7 @@ python <skill目录>/scripts/edge_download.py <skill目录>/examples/dois-sample
 | `-cdp` | CDP 端点（默认 `http://127.0.0.1:9333`） |
 | `-human_wait N` | **只**在遇到 hCaptcha / reCAPTCHA 图形验证时把标签页弹到前台等 N 秒。默认 Cloudflare 由脚本拟人化点击通过；配合 `-no_auto_click` 时 Cloudflare 同样弹到前台等你手动点 |
 | `-no_auto_click` | 禁用 Cloudflare Turnstile 自动点击；`-human_wait > 0` 时把验证标签页弹到前台等你手动完成，`-human_wait 0` 时立即报 `captcha` 退出 |
-| `-no_webvpn` | 直连失败后不回退至 ZJU WebVPN（非 Windows 宿主机默认跳过 WebVPN，避免 APS/Cell 冲突与无 DPAPI 凭据报错） |
+| `-no_webvpn` | 强制禁用直连失败后的 ZJU WebVPN 兜底（默认两端均启用「直连优先 → 失败回退 WebVPN」，仅自动跳过已知不兼容站点 `journals.aps.org`、`cell.com`） |
 | `-data_dir` | 本机状态根目录（默认 `~/.pj/p-literature-download`），下辖 `profile/` 与 `download/` |
 | `-selftest` | 只跑离线自检，不联网、不下载 |
 
