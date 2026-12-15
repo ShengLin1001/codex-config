@@ -24,6 +24,7 @@ description: "ALWAYS invoke BEFORE using Playwright browser MCP tools (browser_*
   - 报 `Extension not found in ...Google\Chrome` → args 缺 `--browser msedge`。
   - 扩展页报 `Failed to connect to MCP relay: WebSocket error` → env 缺 `NODE_OPTIONS=--dns-result-order=ipv4first`（若遇 IPv6 回环被拦，relay 默认听 `[::1]`）。
   - 弹出选标签页界面 / token 不符 → 扩展状态页重新生成 token、重启 Edge，再从扩展 localStorage 读出写回配置（不在对话中显示 token）。
+  - `agy` 经 `mcp-keeper`（HTTP `127.0.0.1:8931`）持续报 `session not found` 且 8931 在线 → 多因 Edge 扩展调试连接断开（点顶部横幅「取消」、关完接管标签组或网络瞬断）致服务端销毁 `session ID`，新开会话或重连 MCP 即可恢复（非 skill 规则自动关闭所致）。
 
 ## 操作规范
 
@@ -35,6 +36,7 @@ description: "ALWAYS invoke BEFORE using Playwright browser MCP tools (browser_*
 - `browser_run_code_unsafe` 的 `filename` 只能读 MCP 输出目录（`--output-dir`，本机是 `C:/Users/louis/.claude/playwright-output`）和工作目录里的文件。skill 自带的脚本先复制进输出目录，再传复制后的绝对路径，用完删掉副本。
 - 上传本地文件：扩展模式下 `setInputFiles` 和 `browser_file_upload` 都可能无效。这时用 `scripts/make-upload-js.py` 在输出目录里生成内嵌文件的 JS，交给 `browser_run_code_unsafe` 的 `filename` 执行。
 - 后台标签页交互：非前台标签页里的菜单或按钮用 `hover`/`click` 易卡在 `visible and stable`，改用 `dispatchEvent('pointerdown')`、`el.click()` 或 `{force: true}`。
+- 常规操作禁止主动 `bringToFront()` 抢前台：非「交人接管」场景不得把 Edge 拉到前台打断用户；遇后台页被浏览器节流冻结（如 163 邮箱卡加载），优先复用浏览器 Cookie 在页内 `fetch` 发请求，确需切前台或换同站第二个已保存账号时先征询用户。
 
 ## 多会话并行
 
@@ -51,7 +53,7 @@ description: "ALWAYS invoke BEFORE using Playwright browser MCP tools (browser_*
 1. 先看是不是已经登录了（cookie 还有效），是的话直接继续。
 2. 打开登录页时，Edge 通常已经自动填好该站默认的已保存账号和密码。确认用户名是要用的那个，就直接点登录。
 3. 要换成同一站点的另一个已保存账号：CDP 发出的点击和按键弹不出 Edge 的自动填充下拉框。改用 `windows-mcp` 的真实鼠标点击用户名框，从弹出的下拉框里选（这一步未实测）。
-4. 以上都不行，或者遇到短信、扫码、二次验证，再按下文「交人接管」请用户处理。
+4. 以上都不行，或者遇到短信、扫码、二次验证，再按下文「交人接管」请用户处理。触发 Google 2FA / 通行密钥等网页安全验证弹窗前，须确认 Edge 主窗口未处于最小化（可放后台，不可最小化），否则弹窗会被浏览器节流卡在空白页 `about:blank` 无法推送至手机。
 
 不读取、不导出明文密码，也不在对话里显示。
 

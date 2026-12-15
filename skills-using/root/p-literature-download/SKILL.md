@@ -102,7 +102,7 @@ DOI 文件每行一个 DOI，可在空白后附备注；空行和 `#` 开头的�
 （如 1995 年前的 Elsevier），先告诉用户大概率拿不到，由用户决定保留还是注释掉。
 这类文章脚本目前不会快速失败，直连和 WebVPN 各等满一轮 `-timeout`。
 
-**agent 跑批一律加 `-preset agent`**，它把该关的都关了：
+**agent 跑批一律加 `-preset agent`**，它把该关的都关了（受反人机验证策略限制的 Agent 如 Antigravity 改传 `-preset human -no_auto_click -retries 0`，且 Windows 上经 `windows-mcp` 在真实桌面启动 `start_edge.ps1` 防隐藏桌面遮挡验证窗，由用户点验证、脚本自动收 PDF）：
 
 ```bash
 python <skill目录>/scripts/edge_download.py <DOI列表> -output pdfs -preset agent

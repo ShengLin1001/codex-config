@@ -195,7 +195,7 @@ batch JSON，用 `officecli batch deck.pptx --input fill.json --json` 执行。�
 
 ```bash
 # 程序化：越界 / 溢出 / 样板残留词 / 数字与语料交叉核验 / 版面（重叠、图未撑满面板、空白区、Unicode 上下标、窄框两端对齐）
-~/mysoft/env/pyenv/codex/Scripts/python <skill>/scripts/qa_check.py \
+~/mysoft/env/pyenv/pyforai/Scripts/python <skill>/scripts/qa_check.py \
     -deck <工作目录>/deck.pptx -source <内容语料.md>
 ```
 
@@ -225,8 +225,8 @@ batch JSON，用 `officecli batch deck.pptx --input fill.json --json` 执行。�
 
 ## 6. 陷阱
 
-- **officecli 不一定在 PATH**：Windows 上装在 `$env:LOCALAPPDATA\OfficeCLI\officecli.exe`。找不到命令时
-  先 `$env:Path += ";$env:LOCALAPPDATA\OfficeCLI"`（git-bash 用 `~/AppData/Local/OfficeCLI/officecli.exe`）。
+- **officecli 位置**：Windows 本机装在 `D:\software\office\OfficeCLI\officecli.exe`（已加入用户 PATH）；若极少数环境 PATH 未生效，先 `$env:Path += ";D:\software\office\OfficeCLI"`。
+- **克隆页 `officecli set --find --prop color` 严禁作用于整页 `'/slide[N]'`**：克隆自 `assets/reference-deck.pptx` 的标题 `文本框 2` 的 `a:rPr` 含 `<a:ln>`，对其插 `<a:solidFill>` 会破坏 OpenXML schema 顺序致 `officecli validate` 失败；标红断言关键词须限定到具体横幅/文本框形状（如 `文本框 9`）。
 - **`--find` 配 `baseline=sub` 报成功但不写入**（v1.0.152 实测）。上下标一律用 `subscript=true` /
   `superscript=true`。
 - **带 `<p:timing>` 的页不能直接用 officecli 复制或删形状**（v1.0.152 实测）：复制页会给形状

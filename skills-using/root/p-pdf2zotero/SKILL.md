@@ -82,7 +82,7 @@ python $helper import-ris --file <new-items.ris> --yes
 
 1. 通过 API 记录精确 item key、collection key、现有 `Extra`、星级和 child note 状态。
 2. 正常关闭 Zotero。
-3. 将 `C:\Users\louis\Zotero\zotero.sqlite` 复制为带时间戳的备份。
+3. 先核对 Zotero `prefs.js`（`extensions.zotero.dataDir`）确认真实活跃数据目录（当前本机为 `F:\data\zotero\zotero.sqlite`，勿误备停更的 `C:\Users\louis\Zotero\zotero.sqlite`），再将真实 `zotero.sqlite` 复制为带时间戳的备份。
 4. 只修改确认的行：
    - `tags` / `itemTags`：添加评分；重评时先删除该条目原有星级 tag 的 `itemTags` 行；
    - `fieldsCombined(fieldName='extra')`、`itemData`、`itemDataValues`：写 `Extra`；

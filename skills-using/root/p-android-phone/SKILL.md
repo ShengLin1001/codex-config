@@ -19,6 +19,8 @@ description: "ALWAYS invoke BEFORE operating PJ's Android spare phone — adb sh
 - 请 PJ 开 设置 → 系统管理 → 开发者选项 → 无线调试，读**主页面**的「IP 地址和端口」（不是「使用配对码配对设备」弹窗里那个），然后 `adb connect <ip>:<port>`。端口每次开关无线调试都变，IP 走 DHCP 也会变，手机重启后无线调试自动关。
 - 已与本机配对（`~/.android/adb_known_hosts.pb` 里有 `adb-341826557700BOO-*`），不用再 `adb pair`；换电脑或清了配对记录才需要 6 位配对码。
 - `adb connect` 试错留下的 offline 条目用 `adb disconnect <设备列表里的原文>` 清掉，否则 `-s` 容易选错设备。
+- 刚配对完 `adb connect` 报 `10061`（目标计算机积极拒绝 / TCP RST）：OriginOS 偶尔停留在旧端口而底层 `adbd` 未监听，**无需重新配对**，请 PJ 将手机「无线调试」开关关闭 2 秒再重开，读新端口重连即可。
+- 已配对设备 `adb connect` 失败且 `%TEMP%\adb.log` 报 `SSLV3_ALERT_CERTIFICATE_UNKNOWN`：说明手机端无线调试证书授权已失效/被清除（即使本机 `adb_known_hosts.pb` 仍有记录），勿排查网络，直接请 PJ 点「使用配对码配对设备」重新 `adb pair` 一次。
 
 ## 选工具
 

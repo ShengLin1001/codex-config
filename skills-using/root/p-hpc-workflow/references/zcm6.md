@@ -3,7 +3,7 @@
 ## 配额、计价与内存
 
 - **账号上限**：在队最多 **70 作业**、总核数 70×128 = 8960（`sacctmgr show assoc user=$USER`）；多节点作业按“作业数 × 每作业节点数 ≤ 70”估算并发；`pei_slurm_univ_submit.py` 内置在队闸门 65。
-- **计价双口径**：128 核 1 节点·时 = 12.8 元（0.1 元/核时）；PJ 口头常按 1 元/核时估，大批量提交前**两种口径一并列出**。
+- **计价双口径与账单核对**：128 核 1 节点·时 = 12.8 元（0.1 元/核时）；PJ 口头常按 1 元/核时估，大批量提交前**两种口径一并列出**。并行云（`zcm6`/`nc-n40`）CPU 核时账单按自然日 00:00 切分跨日作业、T+1 出账，对账须按 00:00 截断 `sacct` 区间逐日比对。
 - **内存与嵌套**：1 核作业约 4 GB 内存，循环画图必 `plt.close(fig)` 防 OOM（exit 137）。计算节点可嵌套 `sbatch`。
 - **并行性价比基准**：中等 k 点密集体系（如 12 原子 GSFE）优先用 `amd_512 mixed` 节点 `1N×32c`（`KPAR=8, NCORE=4`，注释 `NPAR`），实测较 `128c` 整节点省 ~56% 核时且少排队。
 
@@ -22,7 +22,7 @@
 
 ## 非交互 SSH、Python、Git、代理与 LAMMPS+NNP
 
-- **非交互 SSH**：先 `source ~/.bash_soft_env`；出网或 GitHub 另需 `export http_proxy=http://127.0.0.1:37897 https_proxy=http://127.0.0.1:37897 HTTPS_PROXY=http://127.0.0.1:37897`（大写 `HTTPS_PROXY` 决定 `~/.ssh/config` ProxyCommand；Node fetch/npx 加 `NODE_USE_ENV_PROXY=1`）。
+- **非交互 SSH 与新客户端公钥**：先 `source ~/.bash_soft_env`；出网或 GitHub 另需 `export http_proxy=http://127.0.0.1:37897 https_proxy=http://127.0.0.1:37897 HTTPS_PROXY=http://127.0.0.1:37897`（大写 `HTTPS_PROXY` 决定 `~/.ssh/config` ProxyCommand；Node fetch/npx 加 `NODE_USE_ENV_PROXY=1`）。新客户端接入并行云（`zcm6`/`nc-n40`）须在官网「个人中心 → SSH 密钥管理」登记公钥（仅追加节点 `authorized_keys` 会被跳板网关拒登）。
 - **Python venv**：依赖 `mymetal` 的脚本（含 `pei_slurm_univ_submit.py`）用 `~/mysoft/env/pyenv/dft/bin/python`（`codex` 环境无 `mymetal`），`sbatch` 脚本先 `source ~/.bash_soft_env` 再激活 `dft`；通用 Python 用 `~/mysoft/env/pyenv/codex/bin/python`（`codexpy`）。
 - **新版 Git 2.43.7**（系统自带 1.8.3 无 `-C`）：
   ```bash
