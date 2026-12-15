@@ -4,22 +4,30 @@
 Design rules:
     - Page setup matches Acta Materialia 2026 baseline: A4 portrait, 2.54 cm top/bottom,
       3.175 cm left/right (14.65 cm usable width), centered 9 pt Times New Roman page number footer.
-    - All prose uses Times New Roman 12 pt (eastAsia SimSun), justified, 1.5x line spacing.
-    - Navigation Pane hierarchy: Reviewer #N uses Heading 1 (outlineLvl=0, 12 pt bold underlined);
-      every Question's opening paragraph uses Heading 2 (outlineLvl=1, 12 pt dark-blue italic),
-      matching AM 2026 while enabling one-click navigation in Word's Navigation Pane.
-    - ALL LaTeX math ($...$ and $$...$$) is batch-converted via Pandoc's texmath engine into
-      standard, schema-valid Microsoft Word OMML (<m:oMath> / <m:oMathPara>) equations that
-      render uniformly in Cambria Math 12 pt and remain natively editable in Word's LaTeX Equation
-      Editor on both Windows and macOS.
-    - Plain-text subscripts/superscripts strictly use native Word <w:vertAlign> (NEVER <w:position>
-      shifts and NEVER Unicode superscript/subscript characters).
+    - All prose uses Times New Roman 12 pt (eastAsia SimSun), justified, with EXACT fixed line
+      spacing (default 24.0 pt, matching AM 2026's 23.5–25 pt MathType layout) baked directly into
+      Normal and Heading 1–3 styles so inline MathType/OMML equations never distort paragraph rhythm.
+      Inline image paragraphs explicitly keep single/auto spacing so figures are never clipped.
+    - 3-level Navigation Pane hierarchy (visually identical to AM 2026):
+        Heading 1 (outlineLvl=0): Reviewer #N (12 pt TNR black bold underlined)
+        Heading 2 (outlineLvl=1): Opening paragraph of each Question (12 pt TNR dark-blue italic)
+        Heading 3 (outlineLvl=2): Every Figure caption and Table title (12 pt TNR black, bold title)
+    - Math rendering pipeline (cross-platform + VisualTeX MathType OLE compatible):
+        * Bare scalar numbers/units/plain upright indices (e.g. 7.2, -3.3%, 187.4 mJ/m^2, (111))
+          stay in body Times New Roman with native <w:vertAlign> (NEVER <w:position> or Unicode ²).
+        * All real math expressions ($...$ / $$...$$) are batch-converted via Pandoc texmath into
+          schema-valid Word OMML (<m:oMath>) with upright descriptive subscripts (E_F -> E_{\\mathrm{F}}),
+          explicit upright digit runs (<m:sty m:val="p"/>), and all 4 VisualTeX MathType MTEF fixes
+          (preserve U+203E overbar, U+27C2 -> U+22A5 perp, peel trailing \\text{ \\AA} to TNR, U+2013 -> -).
+    - Clickable DOI/URL hyperlinks: supports Markdown [text](url), bare URLs, and optional
+      -ref_links JSON mapping so parenthetical citations & Ref. [N] become native <w:hyperlink> links.
     - All inline images enforce keep_with_next=True so figures and captions never split across pages.
 
 Functions:
     find_pandoc_binary: Locate system pandoc or bundled pypandoc_binary executable.
     batch_convert_latex_to_omml: Convert all unique LaTeX formulas in one Pandoc batch call.
-    style_omml_element: Apply schema-valid Cambria Math 12 pt, color/underline/bold, and clean accents.
+    style_omml_element: Polish Pandoc <m:oMath> into schema-valid, MathType-safe Word OMML.
+    inject_reference_links: Turn Ref. [N] and parenthetical citations into Markdown links via ref map.
     parse_markdown_rl: Parse structured Markdown Response Letter into title, reviewers, and Q/R items.
     truncate_closing_tail: Truncate red closing sentence after ", we" with "…" when requested.
     build_word_rl: Assemble the complete .docx document with optional cover skipping and partial responses.
@@ -29,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 import re
 import shutil
 import subprocess
@@ -39,7 +48,8 @@ from typing import Any
 
 from PIL import Image
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt, RGBColor
@@ -53,6 +63,7 @@ MARGIN_TB_CM = 2.54
 MARGIN_LR_CM = 3.175
 USABLE_W_CM = PAGE_W_CM - 2.0 * MARGIN_LR_CM  # 14.65 cm
 FIRST_LINE_INDENT_CM = 0.85  # ~480 twips (2 characters at 12 pt)
+DEFAULT_FIXED_LINE_PT = 24.0  # Exact line spacing preventing uneven MathType/OMML row heights
 MAX_IMG_W_CM = 14.5
 MAX_IMG_H_CM = 18.8
 
@@ -61,9 +72,11 @@ RGB_REVIEWER = RGBColor(0x2F, 0x54, 0x96)
 RGB_RED_CLOSING = RGBColor(0xFF, 0x00, 0x00)
 RGB_RED_DIFF = RGBColor(0xD9, 0x30, 0x25)
 RGB_BLUE_QUOTE = RGBColor(0x00, 0x70, 0xC0)
+RGB_HYPERLINK = RGBColor(0x00, 0x70, 0xC0)
 
 MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 # Unicode superscript/subscript map to strip if ever encountered in plain text
 DICT_FORBIDDEN_UNI_SUBSUP = {
@@ -93,24 +106,70 @@ DICT_FORBIDDEN_UNI_SUBSUP = {
 
 RE_INLINE_TOKEN = re.compile(
     r"(<br\s*/?>|"
+    r"<a\s+href=\"(https?://[^\"]+)\">.*?</a>|"
     r"<span\s+style=\"color:(#[0-9A-Fa-f]{6})\">|"
     r"</span>|"
     r"<u>|</u>|"
     r"<i>|</i>|"
     r"\*\*|"
     r"(?<!\*)\*(?!\*)|"
+    r"\[[^\]\n]+\]\(https?://[^\s\)\n]+\)|"
+    r"https?://[^\s\)\]\>,;]+|"
     r"(?<!\\)\$[^$\n]+(?<!\\)\$|"
     r"`[^`\n]+`)"
 )
 
 RE_INLINE_MATH = re.compile(r"(?<!\\)\$([^$\n]+?)(?<!\\)\$")
 RE_DISPLAY_MATH = re.compile(r"^\$\$\s*(.+?)\s*\$\$$", flags=re.S)
+RE_MD_LINK = re.compile(r"^\[([^\]]+)\]\((https?://[^\s\)]+)\)$")
+RE_HTML_LINK = re.compile(r'^<a\s+href="(https?://[^"]+)">(.*?)</a>$')
+
+# Pure scalar numbers/ranges/units/plain upright indices/acronyms that belong in body TNR (with native vertAlign),
+# never as embedded equation boxes or MathType OLE objects.
+RE_PURE_SCALAR = re.compile(
+    r"^(?P<prefix>[+\-\u2212<>]|\\ge|\\geq|\\le|\\leq)?\s*"
+    r"(?P<num>\d+(?:\.\d+)?(?:\s*(?:\\text\{[\u2013\-]\}|[\u2013\-])\s*\d+(?:\.\d+)?)?)"
+    r"(?P<suffix>"
+    r"\\%|"
+    r"\\times|"
+    r"\^\\circ|"
+    r"\\text\{\s*(?:\\AA|\u00c5|nm|mm|px|meV/atom|eV|K|GPa|mJ/m)\s*\}(?:\^(?:\{-?\d+\}|-?\d+))?"
+    r")?$"
+)
+RE_PLAIN_UPRIGHT_MATH = re.compile(
+    r"^(?:[\(\[]\d{3,4}[\)\]]|\\mathrm\{[A-Za-z]+\}|\\text\{[A-Za-z]+\})$"
+)
+RE_TRAILING_ANGSTROM = re.compile(r"^(.*?)\\text\{\s*(?:\\AA|\u00c5)\s*\}$")
+RE_DIGITS_ONLY = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
+
+# Descriptive/proper-noun single-letter subscripts that must be upright per IUPAC/IUPAP physics typography
+LIST_UPRIGHT_SUBSCRIPT_FIXES = [
+    (re.compile(r"\bE_F\b"), r"E_{\\mathrm{F}}"),
+    (re.compile(r"\bE_\{F\}"), r"E_{\\mathrm{F}}"),
+    (re.compile(r"\bC_s\b"), r"C_{\\mathrm{s}}"),
+    (re.compile(r"\bC_\{s\}"), r"C_{\\mathrm{s}}"),
+]
 
 
 def fail(msg: str) -> None:
     """Print standardized error message and abort."""
     print(f"❌ ERROR: {msg}")
     raise SystemExit(1)
+
+
+def is_plain_body_math(latex_expr: str) -> bool:
+    """Return True if a $...$ span is a bare scalar/unit/plain upright index that should stay TNR text."""
+    s = latex_expr.strip()
+    return bool(RE_PURE_SCALAR.match(s) or RE_PLAIN_UPRIGHT_MATH.match(s))
+
+
+def split_trailing_angstrom(latex_expr: str) -> tuple[str, str]:
+    """Peel trailing `\\text{ \\AA}` out of inline math so MathType MTEF never turns Å into '?'."""
+    s = latex_expr.strip()
+    m = RE_TRAILING_ANGSTROM.match(s)
+    if m and m.group(1).strip():
+        return m.group(1).strip(), " \u00c5"
+    return s, ""
 
 
 def set_run_font(
@@ -144,6 +203,59 @@ def set_run_font(
     rfonts.set(qn("w:hAnsi"), font_name)
     rfonts.set(qn("w:cs"), font_name)
     rfonts.set(qn("w:eastAsia"), "宋体")
+
+
+def _build_run_xml(
+    text: str,
+    size_pt: float = 12.0,
+    color: RGBColor = RGB_BLACK,
+    bold: bool = False,
+    italic: bool = False,
+    underline: bool = False,
+    vert_align: str | None = None,
+    font_name: str = "Times New Roman",
+) -> OxmlElement:
+    """Build a standalone schema-valid <w:r> element (used inside <w:hyperlink>)."""
+    r_el = OxmlElement("w:r")
+    rpr = OxmlElement("w:rPr")
+    rfonts = OxmlElement("w:rFonts")
+    rfonts.set(qn("w:ascii"), font_name)
+    rfonts.set(qn("w:hAnsi"), font_name)
+    rfonts.set(qn("w:cs"), font_name)
+    rfonts.set(qn("w:eastAsia"), "宋体")
+    rpr.append(rfonts)
+    if bold:
+        rpr.append(OxmlElement("w:b"))
+    if italic:
+        rpr.append(OxmlElement("w:i"))
+    col = OxmlElement("w:color")
+    col.set(qn("w:val"), str(color))
+    rpr.append(col)
+    sz_val = str(int(round(size_pt * 2)))
+    sz = OxmlElement("w:sz")
+    sz.set(qn("w:val"), sz_val)
+    rpr.append(sz)
+    szcs = OxmlElement("w:szCs")
+    szcs.set(qn("w:val"), sz_val)
+    rpr.append(szcs)
+    if underline:
+        u_el = OxmlElement("w:u")
+        u_el.set(qn("w:val"), "single")
+        rpr.append(u_el)
+    if vert_align == "sup":
+        va = OxmlElement("w:vertAlign")
+        va.set(qn("w:val"), "superscript")
+        rpr.append(va)
+    elif vert_align == "sub":
+        va = OxmlElement("w:vertAlign")
+        va.set(qn("w:val"), "subscript")
+        rpr.append(va)
+    r_el.append(rpr)
+    t_el = OxmlElement("w:t")
+    t_el.set(qn("xml:space"), "preserve")
+    t_el.text = text
+    r_el.append(t_el)
+    return r_el
 
 
 def emit_safe_text(
@@ -182,31 +294,156 @@ def emit_safe_text(
         )
 
 
+def emit_hyperlink(
+    para,
+    label_md: str,
+    url: str,
+    color: RGBColor = RGB_HYPERLINK,
+    bold: bool = False,
+    italic: bool = False,
+    underline: bool = True,
+) -> None:
+    """Append a schema-valid external <w:hyperlink> preserving inline *italic*/*bold* inside the label."""
+    rel_id = para.part.relate_to(url, RT.HYPERLINK, is_external=True)
+    hl = OxmlElement("w:hyperlink")
+    hl.set(f"{{{REL_NS}}}id", rel_id)
+    hl.set(qn("w:history"), "1")
+
+    cur_bold = bold
+    cur_italic = italic
+    re_style = re.compile(r"(\*\*|(?<!\*)\*(?!\*)|<i>|</i>)")
+    pos = 0
+    for m in re_style.finditer(label_md):
+        if m.start() > pos:
+            hl.append(
+                _build_run_xml(
+                    label_md[pos : m.start()],
+                    color=color,
+                    bold=cur_bold,
+                    italic=cur_italic,
+                    underline=underline,
+                )
+            )
+        tok = m.group(0)
+        pos = m.end()
+        if tok == "**":
+            cur_bold = not cur_bold
+        elif tok == "*":
+            cur_italic = not cur_italic
+        elif tok == "<i>":
+            cur_italic = True
+        elif tok == "</i>":
+            cur_italic = italic
+    if pos < len(label_md):
+        hl.append(
+            _build_run_xml(
+                label_md[pos:],
+                color=color,
+                bold=cur_bold,
+                italic=cur_italic,
+                underline=underline,
+            )
+        )
+    para._p.append(hl)
+
+
+def emit_plain_body_math(
+    para,
+    latex_expr: str,
+    color: RGBColor = RGB_BLACK,
+    bold: bool = False,
+    italic: bool = False,
+    underline: bool = False,
+) -> None:
+    """Render a bare scalar/unit/plain upright token in Times New Roman with native w:vertAlign."""
+    s = latex_expr.strip()
+    if RE_PLAIN_UPRIGHT_MATH.match(s):
+        txt = re.sub(r"^\\(?:mathrm|text)\{(.*)\}$", r"\1", s)
+        emit_safe_text(para, txt, color=color, bold=bold, italic=italic, underline=underline)
+        return
+
+    m = RE_PURE_SCALAR.match(s)
+    if not m:
+        fail(f"Unexpected plain scalar expression: ${s}$")
+    prefix = m.group("prefix") or ""
+    num = m.group("num") or ""
+    suffix = m.group("suffix") or ""
+
+    dict_prefix = {
+        "-": "\u2212",
+        "\u2212": "\u2212",
+        "+": "+",
+        "<": "< ",
+        ">": "> ",
+        r"\ge": "\u2265 ",
+        r"\geq": "\u2265 ",
+        r"\le": "\u2264 ",
+        r"\leq": "\u2264 ",
+    }
+    p_txt = dict_prefix.get(prefix, prefix)
+    num_txt = re.sub(r"\s*\\text\{([\u2013\-])\}\s*", r"\1", num)
+    emit_safe_text(para, p_txt + num_txt, color=color, bold=bold, italic=italic, underline=underline)
+
+    if not suffix:
+        return
+    if suffix == r"\%":
+        emit_safe_text(para, "%", color=color, bold=bold, italic=italic, underline=underline)
+    elif suffix == r"\times":
+        emit_safe_text(para, "\u00d7", color=color, bold=bold, italic=italic, underline=underline)
+    elif suffix == r"^\circ":
+        emit_safe_text(para, "\u00b0", color=color, bold=bold, italic=italic, underline=underline)
+    else:
+        m_u = re.match(r"^\\text\{(.*?)\}(?:\^(?:\{(-?\d+)\}|(-?\d+)))?$", suffix)
+        if not m_u:
+            fail(f"Cannot parse unit suffix in ${s}$")
+        unit_txt = m_u.group(1).replace(r"\AA", "\u00c5")
+        exp_txt = m_u.group(2) or m_u.group(3)
+        emit_safe_text(para, unit_txt, color=color, bold=bold, italic=italic, underline=underline)
+        if exp_txt:
+            exp_clean = exp_txt.replace("-", "\u2212")
+            emit_safe_text(
+                para,
+                exp_clean,
+                color=color,
+                bold=bold,
+                italic=italic,
+                underline=underline,
+                vert_align="sup",
+            )
+
+
 def configure_paragraph(
     para,
     align: WD_ALIGN_PARAGRAPH = WD_ALIGN_PARAGRAPH.JUSTIFY,
     first_line_cm: float = 0.0,
     left_indent_cm: float = 0.0,
-    line_spacing: float = 1.5,
+    fixed_line_pt: float | None = DEFAULT_FIXED_LINE_PT,
     space_before_pt: float = 0.0,
     space_after_pt: float = 0.0,
     keep_with_next: bool = False,
     keep_together: bool = False,
 ) -> None:
-    """Set consistent AM-style paragraph formatting with zero stray tab stops."""
+    """Set consistent AM-style paragraph formatting with fixed exact line spacing (or single for images)."""
     pf = para.paragraph_format
     pf.alignment = align
     pf.first_line_indent = Cm(first_line_cm) if first_line_cm else Cm(0.0)
     pf.left_indent = Cm(left_indent_cm) if left_indent_cm else Cm(0.0)
-    pf.line_spacing = line_spacing
+    if fixed_line_pt is not None:
+        pf.line_spacing_rule = WD_LINE_SPACING.EXACTLY
+        pf.line_spacing = Pt(fixed_line_pt)
+    else:
+        # Image paragraphs MUST use auto/single spacing so Word never clips images to line height
+        pf.line_spacing_rule = WD_LINE_SPACING.SINGLE
+        pf.line_spacing = 1.0
     pf.space_before = Pt(space_before_pt)
     pf.space_after = Pt(space_after_pt)
     pf.keep_with_next = keep_with_next
     pf.keep_together = keep_together
 
 
-def configure_base_styles(doc: Document) -> None:
-    """Configure Normal, Heading 1 (Reviewer), and Heading 2 (Question) cleanly to AM 12 pt TNR."""
+def configure_base_styles(doc: Document, fixed_line_pt: float = DEFAULT_FIXED_LINE_PT) -> None:
+    """Configure docDefaults, Normal, Heading 1 (Reviewer), Heading 2 (Question), Heading 3 (Fig/Table)."""
+
     def _reset_style_rpr(
         style,
         color: RGBColor,
@@ -241,30 +478,52 @@ def configure_base_styles(doc: Document) -> None:
                 if qattr in col.attrib:
                     del col.attrib[qattr]
 
+    def _set_style_exact_spacing(style, align: WD_ALIGN_PARAGRAPH, space_after_pt: float = 0.0) -> None:
+        pf = style.paragraph_format
+        pf.alignment = align
+        pf.line_spacing_rule = WD_LINE_SPACING.EXACTLY
+        pf.line_spacing = Pt(fixed_line_pt)
+        pf.space_before = Pt(0)
+        pf.space_after = Pt(space_after_pt)
+
+    # Also bake exact line spacing and TNR 12 pt into w:docDefaults so newly typed paragraphs inherit it
+    styles_el = doc.styles.element
+    dd = styles_el.find(qn("w:docDefaults"))
+    if dd is not None:
+        ppr_def = dd.find(f"{qn('w:pPrDefault')}/{qn('w:pPr')}")
+        if ppr_def is not None:
+            sp_def = ppr_def.find(qn("w:spacing"))
+            if sp_def is None:
+                sp_def = OxmlElement("w:spacing")
+                ppr_def.append(sp_def)
+            sp_def.set(qn("w:before"), "0")
+            sp_def.set(qn("w:after"), "0")
+            sp_def.set(qn("w:line"), str(int(round(fixed_line_pt * 20))))
+            sp_def.set(qn("w:lineRule"), "exact")
+
     # Normal style
     st_norm = doc.styles["Normal"]
     _reset_style_rpr(st_norm, color=RGB_BLACK, bold=False, italic=False, underline=False)
-    st_norm.paragraph_format.line_spacing = 1.5
-    st_norm.paragraph_format.space_before = Pt(0)
-    st_norm.paragraph_format.space_after = Pt(0)
+    _set_style_exact_spacing(st_norm, align=WD_ALIGN_PARAGRAPH.JUSTIFY)
 
     # Heading 1 -> Reviewer #N (outlineLvl=0, 12 pt TNR black bold underlined)
     st_h1 = doc.styles["Heading 1"]
     _reset_style_rpr(st_h1, color=RGB_BLACK, bold=True, italic=False, underline=True)
-    st_h1.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
-    st_h1.paragraph_format.line_spacing = 1.5
-    st_h1.paragraph_format.space_before = Pt(0)
-    st_h1.paragraph_format.space_after = Pt(0)
+    _set_style_exact_spacing(st_h1, align=WD_ALIGN_PARAGRAPH.LEFT)
     st_h1.paragraph_format.keep_with_next = True
 
     # Heading 2 -> Question prompt opening paragraph (outlineLvl=1, 12 pt TNR dark-blue italic)
     st_h2 = doc.styles["Heading 2"]
     _reset_style_rpr(st_h2, color=RGB_REVIEWER, bold=False, italic=True, underline=False)
-    st_h2.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    st_h2.paragraph_format.line_spacing = 1.5
-    st_h2.paragraph_format.space_before = Pt(0)
-    st_h2.paragraph_format.space_after = Pt(0)
+    _set_style_exact_spacing(st_h2, align=WD_ALIGN_PARAGRAPH.JUSTIFY)
     st_h2.paragraph_format.keep_with_next = True
+
+    # Heading 3 -> Figure captions & Table titles (outlineLvl=2, 12 pt TNR black, visually identical to Normal caption)
+    st_h3 = doc.styles["Heading 3"]
+    _reset_style_rpr(st_h3, color=RGB_BLACK, bold=False, italic=False, underline=False)
+    _set_style_exact_spacing(st_h3, align=WD_ALIGN_PARAGRAPH.JUSTIFY, space_after_pt=6.0)
+    st_h3.paragraph_format.keep_with_next = False
+    st_h3.paragraph_format.keep_together = True
 
 
 def ensure_math_settings(doc: Document) -> None:
@@ -298,7 +557,6 @@ def add_left_accent_border(para, hex_color: str = "0070C0") -> None:
         f'  <w:left w:val="single" w:sz="12" w:space="8" w:color="{hex_color}"/>'
         f"</w:pBdr>"
     )
-    # In OOXML CT_PPr sequence, pBdr must appear before shd/tabs/spacing/ind/jc
     set_pre_tags = {
         qn("w:pStyle"),
         qn("w:keepNext"),
@@ -326,6 +584,8 @@ def add_page_number_footer(section) -> None:
     para.alignment = WD_ALIGN_PARAGRAPH.CENTER
     para.paragraph_format.space_before = Pt(0)
     para.paragraph_format.space_after = Pt(0)
+    para.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    para.paragraph_format.line_spacing = 1.0
 
     run_begin = para.add_run()
     set_run_font(run_begin, size_pt=9.0)
@@ -357,7 +617,56 @@ def add_page_number_footer(section) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Pandoc LaTeX -> Word OMML batch converter (uniform native Word equations)
+# Reference DOI hyperlink injector (non-destructive, keeps source .md untouched)
+# ---------------------------------------------------------------------------
+
+
+def load_ref_links(path_ref_links: Path | None) -> dict[str, Any]:
+    """Load optional JSON map of numbered Ref. [N] DOIs and exact citation-text DOIs."""
+    if path_ref_links is None:
+        return {"ref_numbers": {}, "citations": {}}
+    if not path_ref_links.exists():
+        fail(f"Reference links JSON not found: {path_ref_links}")
+    data = json.loads(path_ref_links.read_text(encoding="utf-8"))
+    return {
+        "ref_numbers": {str(k): str(v) for k, v in data.get("ref_numbers", {}).items()},
+        "citations": {str(k): str(v) for k, v in data.get("citations", {}).items()},
+    }
+
+
+def inject_reference_links(text: str, dict_ref_links: dict[str, Any]) -> str:
+    """Wrap matching citation phrases and Ref. [N] / Refs. [N, M] numbers in HTML anchor tags."""
+    dict_cites = dict_ref_links.get("citations", {})
+    dict_nums = dict_ref_links.get("ref_numbers", {})
+    if not dict_cites and not dict_nums:
+        return text
+
+    out = text
+    # 1. Exact citation strings (longest first); use <a href="..."> so inner brackets never collide
+    for cite_str in sorted(dict_cites.keys(), key=len, reverse=True):
+        url = dict_cites[cite_str]
+        anchor = f'<a href="{url}">{cite_str}</a>'
+        if cite_str in out and anchor not in out:
+            out = out.replace(cite_str, anchor)
+
+    # 2. Numbered Ref. [14] / Refs. [16, 41] -> link Ref. [14] or each mapped number cleanly
+    if dict_nums:
+        def _repl_refs(m: re.Match) -> str:
+            prefix = m.group(1)  # "Ref. " or "Refs. "
+            inner = m.group(2)   # e.g. "14" or "16, 41"
+            lparts = [p.strip() for p in inner.split(",")]
+            if len(lparts) == 1 and lparts[0] in dict_nums:
+                return f'<a href="{dict_nums[lparts[0]]}">{prefix}[{lparts[0]}]</a>'
+            llinked = [f'<a href="{dict_nums[p]}">{p}</a>' if p in dict_nums else p for p in lparts]
+            return f"{prefix}[" + ", ".join(llinked) + "]"
+
+        out = re.sub(r"(?<!>)(Refs?\.\s*)\[(\d+(?:\s*,\s*\d+)*)\]", _repl_refs, out)
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Pandoc LaTeX -> Word OMML batch converter (uniform + VisualTeX MathType-safe)
 # ---------------------------------------------------------------------------
 
 
@@ -385,10 +694,15 @@ def find_pandoc_binary() -> str:
 
 
 def normalize_latex_for_pandoc(latex_expr: str) -> str:
-    """Normalize LaTeX macros that older Pandoc versions handle inconsistently."""
+    """Normalize LaTeX macros for Pandoc consistency, upright physics subscripts, and MathType MTEF."""
     s = latex_expr.strip()
-    # Replace text-mode \AA with UTF-8 Å so every Pandoc version (2.x/3.x) renders it identically
+    # 1. Enforce upright descriptive subscripts (E_F -> E_{\mathrm{F}}, C_s -> C_{\mathrm{s}})
+    for pat, repl in LIST_UPRIGHT_SUBSCRIPT_FIXES:
+        s = pat.sub(repl, s)
+    # 2. Replace text-mode \AA with UTF-8 Å so every Pandoc version (2.x/3.x) renders it cleanly
     s = re.sub(r"\\AA(?![A-Za-z])", "\u00c5", s)
+    # 3. Replace Unicode en-dash (U+2013) inside math with ASCII hyphen so MathType MTEF never emits '?'
+    s = s.replace("\u2013", "-")
     return s
 
 
@@ -478,24 +792,33 @@ def style_omml_element(
     om_raw: etree._Element,
     latex_expr: str,
     color: RGBColor = RGB_BLACK,
-    bold: bool = False,
     underline: bool = False,
     size_pt: float = 12.0,
 ) -> etree._Element:
-    """Deep-copy and polish a Pandoc <m:oMath> into schema-valid, publication-grade Word OMML."""
+    """Deep-copy and polish a Pandoc <m:oMath> into schema-valid, VisualTeX MathType-safe OMML.
+
+    Note: Outer paragraph bold (e.g. bold Figure caption title) is intentionally NOT injected into
+    math <w:rPr> because LaTeX \\mathbf already sets <m:sty m:val="b"/>, whereas injecting <w:b/>
+    onto digit runs caused VisualTeX's OMML->MathType converter to turn 30°/90° slanted italic.
+    """
     om = copy.deepcopy(om_raw)
     color_hex = str(color)
     size_half_pt = str(int(round(size_pt * 2)))
 
-    # 1. Replace Pandoc's floating U+203E overline with Word's combining macron U+0304 for tight \bar{}
-    for chr_el in om.findall(f".//{{{MATH_NS}}}accPr/{{{MATH_NS}}}chr"):
-        if chr_el.get(f"{{{MATH_NS}}}val") == "\u203e":
-            chr_el.set(f"{{{MATH_NS}}}val", "\u0304")
+    # 1. Keep Pandoc's U+203E overline on <m:accPr><m:chr> (VisualTeX MathType MTEF maps U+203E/U+00AF
+    #    to native TemplateOverbar, whereas U+0304 turns into a missing-glyph replacement diamond).
+    #    Also map Pandoc's U+27C2 (⟂) to standard U+22A5 (⊥) recognized by MathType's Symbol font.
+    for mt in om.findall(f".//{{{MATH_NS}}}t"):
+        if mt.text and "\u27c2" in mt.text:
+            mt.text = mt.text.replace("\u27c2", "\u22a5")
 
-    # 2. Fix Pandoc's <m:nor/>+<m:sty/> schema conflict and restore upright bold for \mathbf{}
+    # 2. Fix Pandoc's <m:nor/>+<m:sty/> schema conflict, restore upright bold for \mathbf{},
+    #    and explicitly mark pure-digit runs upright (<m:sty m:val="p"/>) so digits never italicize.
     use_upright_bf = (r"\mathbf" in latex_expr) and (r"\boldsymbol" not in latex_expr) and (r"\bm" not in latex_expr)
     for mr in om.findall(f".//{{{MATH_NS}}}r"):
         mrpr = mr.find(f"{{{MATH_NS}}}rPr")
+        mt_el = mr.find(f"{{{MATH_NS}}}t")
+        txt_val = (mt_el.text or "").strip() if mt_el is not None else ""
         if mrpr is not None:
             has_nor = mrpr.find(f"{{{MATH_NS}}}nor") is not None
             sty = mrpr.find(f"{{{MATH_NS}}}sty")
@@ -504,11 +827,19 @@ def style_omml_element(
                 mrpr.remove(sty)
             elif use_upright_bf and sty is not None and sty.get(f"{{{MATH_NS}}}val") == "bi":
                 sty.set(f"{{{MATH_NS}}}val", "b")
+            elif (not has_nor) and sty is None and RE_DIGITS_ONLY.match(txt_val):
+                sty_new = etree.SubElement(mrpr, f"{{{MATH_NS}}}sty")
+                sty_new.set(f"{{{MATH_NS}}}val", "p")
+        elif RE_DIGITS_ONLY.match(txt_val):
+            mrpr = etree.Element(f"{{{MATH_NS}}}rPr")
+            sty_new = etree.SubElement(mrpr, f"{{{MATH_NS}}}sty")
+            sty_new.set(f"{{{MATH_NS}}}val", "p")
+            mr.insert(0, mrpr)
 
         old_wrpr = mr.find(f"{{{WORD_NS}}}rPr")
         if old_wrpr is not None:
             mr.remove(old_wrpr)
-        wrpr = _make_omml_wrpr(color_hex=color_hex, size_half_pt=size_half_pt, bold=bold, underline=underline)
+        wrpr = _make_omml_wrpr(color_hex=color_hex, size_half_pt=size_half_pt, bold=False, underline=underline)
         mr.insert(1 if mrpr is not None else 0, wrpr)
 
     # 3. Attach <m:ctrlPr> to math construct properties so fraction bars, overbars, and radicals inherit color/size
@@ -517,7 +848,7 @@ def style_omml_element(
             if pr_el.find(f"{{{MATH_NS}}}ctrlPr") is None:
                 ctrl = etree.SubElement(pr_el, f"{{{MATH_NS}}}ctrlPr")
                 ctrl.append(
-                    _make_omml_wrpr(color_hex=color_hex, size_half_pt=size_half_pt, bold=bold, underline=underline)
+                    _make_omml_wrpr(color_hex=color_hex, size_half_pt=size_half_pt, bold=False, underline=underline)
                 )
     return om
 
@@ -527,14 +858,13 @@ def append_math_to_paragraph(
     latex_expr: str,
     dict_omml: dict[str, etree._Element],
     color: RGBColor = RGB_BLACK,
-    bold: bool = False,
     underline: bool = False,
 ) -> None:
     """Append a Pandoc-converted, styled Word OMML <m:oMath> inline to a paragraph."""
     key = latex_expr.strip()
     if key not in dict_omml:
         fail(f"Formula missing from batch OMML cache: ${key}$")
-    om = style_omml_element(dict_omml[key], latex_expr=key, color=color, bold=bold, underline=underline)
+    om = style_omml_element(dict_omml[key], latex_expr=key, color=color, underline=underline)
     para._p.append(om)
 
 
@@ -549,9 +879,9 @@ def append_display_equation(
     if key not in dict_omml:
         fail(f"Display formula missing from batch OMML cache: $${key}$$")
     para = doc.add_paragraph()
-    configure_paragraph(para, align=WD_ALIGN_PARAGRAPH.CENTER, space_before_pt=3.0, space_after_pt=3.0)
+    configure_paragraph(para, align=WD_ALIGN_PARAGRAPH.CENTER, fixed_line_pt=None, space_before_pt=3.0, space_after_pt=3.0)
     om_para = etree.Element(f"{{{MATH_NS}}}oMathPara")
-    om = style_omml_element(dict_omml[key], latex_expr=key, color=color, bold=False, underline=False)
+    om = style_omml_element(dict_omml[key], latex_expr=key, color=color, underline=False)
     om_para.append(om)
     para._p.append(om_para)
 
@@ -572,7 +902,7 @@ def append_rich_text(
     keep_diff_red: bool = False,
     is_closing_line: bool = False,
 ) -> None:
-    """Parse inline HTML spans, bold/italic/underline, backticks, and $...$ math into Word XML."""
+    """Parse inline HTML spans, bold/italic/underline, Markdown/bare links, backticks, and $...$ math."""
     lcolor_stack = [base_color]
     bold = base_bold
     italic = base_italic
@@ -596,8 +926,20 @@ def append_rich_text(
             run = para.add_run()
             set_run_font(run, color=lcolor_stack[-1], bold=bold, italic=italic, underline=underline)
             run.add_break()
+        elif tok.startswith("<a "):
+            m_hl = RE_HTML_LINK.match(tok)
+            if m_hl:
+                emit_hyperlink(
+                    para,
+                    label_md=m_hl.group(2),
+                    url=m_hl.group(1),
+                    color=RGB_HYPERLINK,
+                    bold=bold,
+                    italic=italic,
+                    underline=True,
+                )
         elif tok.startswith("<span"):
-            hex_col = match.group(2).upper()
+            hex_col = match.group(3).upper()
             if hex_col == "#D93025":
                 if is_closing_line:
                     lcolor_stack.append(RGB_RED_CLOSING)
@@ -628,15 +970,52 @@ def append_rich_text(
             bold = not bold
         elif tok == "*":
             italic = not italic
-        elif tok.startswith("$") and tok.endswith("$"):
-            append_math_to_paragraph(
+        elif RE_MD_LINK.match(tok):
+            m_lk = RE_MD_LINK.match(tok)
+            emit_hyperlink(
                 para,
-                tok[1:-1],
-                dict_omml=dict_omml,
-                color=lcolor_stack[-1],
+                label_md=m_lk.group(1),
+                url=m_lk.group(2),
+                color=RGB_HYPERLINK,
                 bold=bold,
-                underline=underline,
+                italic=italic,
+                underline=True,
             )
+        elif tok.startswith("http://") or tok.startswith("https://"):
+            url_clean = tok.rstrip(".,;)")
+            trail = tok[len(url_clean) :]
+            emit_hyperlink(para, label_md=url_clean, url=url_clean, color=RGB_HYPERLINK, bold=bold, italic=italic, underline=True)
+            if trail:
+                emit_safe_text(para, trail, color=lcolor_stack[-1], bold=bold, italic=italic, underline=underline)
+        elif tok.startswith("$") and tok.endswith("$"):
+            inner_tex = tok[1:-1]
+            if is_plain_body_math(inner_tex):
+                emit_plain_body_math(
+                    para,
+                    inner_tex,
+                    color=lcolor_stack[-1],
+                    bold=bold,
+                    italic=italic,
+                    underline=underline,
+                )
+            else:
+                math_part, tail_unit = split_trailing_angstrom(inner_tex)
+                append_math_to_paragraph(
+                    para,
+                    math_part,
+                    dict_omml=dict_omml,
+                    color=lcolor_stack[-1],
+                    underline=underline,
+                )
+                if tail_unit:
+                    emit_safe_text(
+                        para,
+                        tail_unit,
+                        color=lcolor_stack[-1],
+                        bold=bold,
+                        italic=italic,
+                        underline=underline,
+                    )
         elif tok.startswith("`") and tok.endswith("`"):
             emit_safe_text(
                 para,
@@ -663,7 +1042,7 @@ def format_caption_markdown(caption_md: str, keep_diff_red: bool = False) -> str
     s = caption_md.strip()
     if not keep_diff_red:
         s = re.sub(r'<span style="color:#D93025">(.*?)</span>', r"\1", s)
-    m = re.match(r"^\*\*(Fig\.\s*R\d+\.)\*\*\s*(.+)$", s)
+    m = re.match(r"^\*\*((?:Fig\.|Figure|Table)\s*R?\d+\.)\*\*\s*(.+)$", s)
     if not m:
         return s
     fig_tag, rest = m.group(1), m.group(2)
@@ -779,7 +1158,7 @@ def parse_markdown_rl(path_md: Path) -> dict[str, Any]:
 
 
 def collect_all_formulas(dict_parsed: dict[str, Any], skip_cover: bool, set_include: set[str] | None) -> list[str]:
-    """Collect every inline $...$ and display $$...$$ formula that will be rendered."""
+    """Collect every inline $...$ and display $$...$$ formula that will be rendered via Pandoc OMML."""
     lformula: list[str] = []
 
     def _scan_text(txt: str | None) -> None:
@@ -790,7 +1169,10 @@ def collect_all_formulas(dict_parsed: dict[str, Any], skip_cover: bool, set_incl
             lformula.append(m_disp.group(1))
             return
         for m in RE_INLINE_MATH.finditer(txt):
-            lformula.append(m.group(1))
+            expr = m.group(1)
+            if not is_plain_body_math(expr):
+                math_part, _ = split_trailing_angstrom(expr)
+                lformula.append(math_part)
 
     if not skip_cover:
         for blk in dict_parsed["cover"]:
@@ -810,7 +1192,7 @@ def collect_all_formulas(dict_parsed: dict[str, Any], skip_cover: bool, set_incl
 
 
 def add_inline_figure(doc: Document, path_img: Path) -> None:
-    """Insert a centered inline figure scaled cleanly to usable width and height with keep_with_next."""
+    """Insert a centered inline figure with single/auto spacing (never clipped!) and keep_with_next."""
     if not path_img.exists():
         fail(f"Image not found: {path_img}")
     with Image.open(path_img) as im:
@@ -830,7 +1212,7 @@ def add_inline_figure(doc: Document, path_img: Path) -> None:
         para,
         align=WD_ALIGN_PARAGRAPH.CENTER,
         first_line_cm=0.0,
-        line_spacing=1.0,
+        fixed_line_pt=None,  # CRITICAL: image paragraph MUST use single/auto spacing
         space_before_pt=6.0,
         space_after_pt=3.0,
         keep_with_next=True,
@@ -843,6 +1225,8 @@ def add_reviewer_quote_paragraphs(
     doc: Document,
     quote_html: str,
     dict_omml: dict[str, etree._Element],
+    dict_ref_links: dict[str, Any],
+    fixed_line_pt: float = DEFAULT_FIXED_LINE_PT,
     first_para_style: str | None = None,
     keep_with_next_last: bool = True,
     keep_together_all: bool = False,
@@ -867,6 +1251,7 @@ def add_reviewer_quote_paragraphs(
         configure_paragraph(
             p,
             align=WD_ALIGN_PARAGRAPH.JUSTIFY,
+            fixed_line_pt=fixed_line_pt,
             keep_with_next=(keep_with_next_last if is_last else True),
             keep_together=keep_together_all,
         )
@@ -881,10 +1266,13 @@ def build_word_rl(
     keep_diff_red: bool = False,
     reviewer_page_break: bool = True,
     blank_closing_tail: bool = False,
+    fixed_line_pt: float = DEFAULT_FIXED_LINE_PT,
+    path_ref_links: Path | None = None,
     custom_title: str | None = None,
 ) -> dict[str, Any]:
     """Build the formatted .docx Response Letter and return summary metrics."""
     dict_parsed = parse_markdown_rl(path_md)
+    dict_ref_links = load_ref_links(path_ref_links)
     lformula = collect_all_formulas(dict_parsed, skip_cover=skip_cover, set_include=set_include)
     dict_omml = batch_convert_latex_to_omml(lformula)
 
@@ -902,32 +1290,31 @@ def build_word_rl(
     sec.footer_distance = Cm(1.75)
     add_page_number_footer(sec)
 
-    configure_base_styles(doc)
+    configure_base_styles(doc, fixed_line_pt=fixed_line_pt)
     ensure_math_settings(doc)
 
     # Document title (AM style: 12 pt bold, left, followed by 1 empty paragraph)
     p_title = doc.add_paragraph()
-    configure_paragraph(p_title, align=WD_ALIGN_PARAGRAPH.LEFT, keep_with_next=True)
+    configure_paragraph(p_title, align=WD_ALIGN_PARAGRAPH.LEFT, fixed_line_pt=fixed_line_pt, keep_with_next=True)
     emit_safe_text(p_title, custom_title or dict_parsed["title"], bold=True)
-    doc.add_paragraph()
+    p_sp = doc.add_paragraph()
+    configure_paragraph(p_sp, fixed_line_pt=fixed_line_pt)
 
     # Optional cover letter
     if not skip_cover and dict_parsed["cover"]:
         for blk in dict_parsed["cover"]:
             p = doc.add_paragraph()
-            configure_paragraph(p, align=WD_ALIGN_PARAGRAPH.JUSTIFY)
-            append_rich_text(
-                p,
-                blk.replace("  \n", "<br>").replace("\n", "<br>"),
-                dict_omml=dict_omml,
-                keep_diff_red=keep_diff_red,
-            )
-        doc.add_paragraph()
+            configure_paragraph(p, align=WD_ALIGN_PARAGRAPH.JUSTIFY, fixed_line_pt=fixed_line_pt)
+            txt_linked = inject_reference_links(blk.replace("  \n", "<br>").replace("\n", "<br>"), dict_ref_links)
+            append_rich_text(p, txt_linked, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
+        p_sp2 = doc.add_paragraph()
+        configure_paragraph(p_sp2, fixed_line_pt=fixed_line_pt)
 
     n_filled = 0
     n_blank = 0
     n_images = 0
     n_q_headings = 0
+    n_cap_headings = 0
 
     for rev_idx, rev in enumerate(dict_parsed["reviewers"]):
         if rev_idx > 0 and reviewer_page_break:
@@ -935,7 +1322,7 @@ def build_word_rl(
 
         # Reviewer #N Heading 1 (outlineLvl=0, 12 pt bold + single underline)
         p_rev = doc.add_paragraph(style="Heading 1")
-        configure_paragraph(p_rev, align=WD_ALIGN_PARAGRAPH.LEFT, keep_with_next=True)
+        configure_paragraph(p_rev, align=WD_ALIGN_PARAGRAPH.LEFT, fixed_line_pt=fixed_line_pt, keep_with_next=True)
         emit_safe_text(p_rev, rev["heading"], color=RGB_BLACK, bold=True, underline=True)
 
         if rev["general_comment"]:
@@ -943,6 +1330,8 @@ def build_word_rl(
                 doc,
                 rev["general_comment"],
                 dict_omml=dict_omml,
+                dict_ref_links=dict_ref_links,
+                fixed_line_pt=fixed_line_pt,
                 first_para_style=None,
                 keep_with_next_last=bool(rev["general_thanks"]),
                 keep_together_all=False,
@@ -951,16 +1340,18 @@ def build_word_rl(
 
         if rev["general_thanks"]:
             p_gt = doc.add_paragraph()
-            configure_paragraph(p_gt, align=WD_ALIGN_PARAGRAPH.JUSTIFY)
+            configure_paragraph(p_gt, align=WD_ALIGN_PARAGRAPH.JUSTIFY, fixed_line_pt=fixed_line_pt)
             append_rich_text(p_gt, rev["general_thanks"], dict_omml=dict_omml, keep_diff_red=keep_diff_red)
 
         if rev["general_comment"] or rev["general_thanks"]:
-            doc.add_paragraph()
+            p_gap = doc.add_paragraph()
+            configure_paragraph(p_gap, fixed_line_pt=fixed_line_pt)
 
         for item_idx, item in enumerate(rev["items"]):
             item_id = item["id"]
             if item_idx > 0:
-                doc.add_paragraph()
+                p_gap = doc.add_paragraph()
+                configure_paragraph(p_gap, fixed_line_pt=fixed_line_pt)
 
             include_resp = (set_include is None) or (item_id in set_include)
 
@@ -969,6 +1360,8 @@ def build_word_rl(
                 doc,
                 item["question"],
                 dict_omml=dict_omml,
+                dict_ref_links=dict_ref_links,
+                fixed_line_pt=fixed_line_pt,
                 first_para_style="Heading 2",
                 keep_with_next_last=True,
                 keep_together_all=(not include_resp),
@@ -979,7 +1372,7 @@ def build_word_rl(
             if not include_resp:
                 n_blank += 1
                 p_blank = doc.add_paragraph()
-                configure_paragraph(p_blank, align=WD_ALIGN_PARAGRAPH.JUSTIFY)
+                configure_paragraph(p_blank, align=WD_ALIGN_PARAGRAPH.JUSTIFY, fixed_line_pt=fixed_line_pt)
                 emit_safe_text(p_blank, "Response: ", color=RGB_BLACK, bold=True)
                 continue
 
@@ -1001,18 +1394,28 @@ def build_word_rl(
                     n_images += 1
                     continue
 
-                if re.match(r"^\*\*(?:<span[^>]*>)?Fig\.\s*R\d+\.", blk):
-                    p_cap = doc.add_paragraph()
+                # Figure caption OR Table title -> Heading 3 (outlineLvl=2) for Word Navigation Pane
+                if re.match(r"^\*\*(?:<span[^>]*>)?(?:Fig\.|Figure|Table)\s*R?\d+\.", blk):
+                    is_table_title = bool(re.match(r"^\*\*(?:<span[^>]*>)?Table\s*R?\d+\.", blk))
+                    p_cap = doc.add_paragraph(style="Heading 3")
                     configure_paragraph(
                         p_cap,
                         align=WD_ALIGN_PARAGRAPH.JUSTIFY,
                         first_line_cm=0.0,
-                        space_after_pt=6.0,
+                        fixed_line_pt=fixed_line_pt,
+                        space_after_pt=6.0 if not is_table_title else 3.0,
+                        keep_with_next=is_table_title,
                         keep_together=True,
                     )
-                    cap_clean = re.sub(r"\*\*<span[^>]*>(Fig\.\s*R\d+\.)</span>\*\*", r"**\1**", blk)
+                    cap_clean = re.sub(
+                        r"\*\*<span[^>]*>((?:Fig\.|Figure|Table)\s*R?\d+\.)</span>\*\*",
+                        r"**\1**",
+                        blk,
+                    )
                     cap_fmt = format_caption_markdown(cap_clean, keep_diff_red=keep_diff_red)
-                    append_rich_text(p_cap, cap_fmt, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
+                    cap_linked = inject_reference_links(cap_fmt, dict_ref_links)
+                    append_rich_text(p_cap, cap_linked, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
+                    n_cap_headings += 1
                     continue
 
                 if blk.startswith('<u><span style="color:#D93025">') and blk.endswith("</span></u>"):
@@ -1021,6 +1424,7 @@ def build_word_rl(
                         p_cl,
                         align=WD_ALIGN_PARAGRAPH.JUSTIFY,
                         first_line_cm=FIRST_LINE_INDENT_CM,
+                        fixed_line_pt=fixed_line_pt,
                         keep_with_next=nxt_is_quote,
                     )
                     closing_out = truncate_closing_tail(blk) if blank_closing_tail else blk
@@ -1041,12 +1445,14 @@ def build_word_rl(
                         align=WD_ALIGN_PARAGRAPH.JUSTIFY,
                         first_line_cm=0.0,
                         left_indent_cm=FIRST_LINE_INDENT_CM,
+                        fixed_line_pt=fixed_line_pt,
                         space_before_pt=4.0,
                         space_after_pt=4.0,
                         keep_together=False,
                     )
                     add_left_accent_border(p_qt, hex_color="0070C0")
-                    append_rich_text(p_qt, quote_text, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
+                    quote_linked = inject_reference_links(quote_text, dict_ref_links)
+                    append_rich_text(p_qt, quote_linked, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
                     continue
 
                 # Regular response paragraph
@@ -1059,14 +1465,17 @@ def build_word_rl(
                     p_body,
                     align=WD_ALIGN_PARAGRAPH.JUSTIFY,
                     first_line_cm=0.0 if is_first else FIRST_LINE_INDENT_CM,
+                    fixed_line_pt=fixed_line_pt,
                 )
-                append_rich_text(p_body, blk, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
+                body_linked = inject_reference_links(blk, dict_ref_links)
+                append_rich_text(p_body, body_linked, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
 
     if not skip_cover and dict_parsed["signature"]:
-        doc.add_paragraph()
+        p_gap = doc.add_paragraph()
+        configure_paragraph(p_gap, fixed_line_pt=fixed_line_pt)
         for blk in dict_parsed["signature"]:
             p_sig = doc.add_paragraph()
-            configure_paragraph(p_sig, align=WD_ALIGN_PARAGRAPH.LEFT)
+            configure_paragraph(p_sig, align=WD_ALIGN_PARAGRAPH.LEFT, fixed_line_pt=fixed_line_pt)
             append_rich_text(
                 p_sig,
                 blk.replace("  \n", "<br>").replace("\n", "<br>"),
@@ -1080,6 +1489,7 @@ def build_word_rl(
         "path_out": str(path_out),
         "reviewers": len(dict_parsed["reviewers"]),
         "question_headings": n_q_headings,
+        "caption_headings": n_cap_headings,
         "filled_items": n_filled,
         "blank_items": n_blank,
         "unique_formulas": len(dict_omml),
@@ -1113,6 +1523,17 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help='Truncate red closing sentences after ", we" with "…" (for drafts before manuscript edits are finalized).',
     )
+    parser.add_argument(
+        "-line_spacing_pt",
+        type=float,
+        default=DEFAULT_FIXED_LINE_PT,
+        help=f"Exact fixed line spacing in pt for prose/headings/captions (default: {DEFAULT_FIXED_LINE_PT}).",
+    )
+    parser.add_argument(
+        "-ref_links",
+        default="",
+        help="Optional JSON mapping file for Ref. [N] and parenthetical citation DOI/URL hyperlinks.",
+    )
     parser.add_argument("-title", default="", help="Optional custom document title.")
     return parser.parse_args()
 
@@ -1124,6 +1545,9 @@ def main() -> None:
     path_out = Path(args.output).resolve()
     if not path_in.exists():
         fail(f"Input Markdown not found: {path_in}")
+    if args.line_spacing_pt <= 0:
+        fail(f"-line_spacing_pt must be positive, got {args.line_spacing_pt}")
+    path_ref = Path(args.ref_links).resolve() if args.ref_links.strip() else None
     ### to here
 
     ### prepare
@@ -1134,10 +1558,13 @@ def main() -> None:
     print("================ ▶️  Converting Markdown Response Letter to Word (.docx)")
     print(f"📁 Input : {path_in}")
     print(f"📁 Output: {path_out}")
+    print(f"📍 Fixed line spacing: exact {args.line_spacing_pt:.1f} pt (styles + prose + captions; images=single)")
     if set_include is not None:
         print(f"📍 Included Responses: {sorted(set_include)} (all other questions keep verbatim prompt + blank Response)")
     if args.blank_closing_tail:
         print('📍 Closing sentence mode: truncate after ", we" with "…" (source Markdown untouched)')
+    if path_ref is not None:
+        print(f"📍 Reference DOI links: {path_ref}")
     ### to here
 
     ### main
@@ -1149,13 +1576,16 @@ def main() -> None:
         keep_diff_red=args.keep_diff_red,
         reviewer_page_break=not args.no_reviewer_page_break,
         blank_closing_tail=args.blank_closing_tail,
+        fixed_line_pt=args.line_spacing_pt,
+        path_ref_links=path_ref,
         custom_title=args.title or None,
     )
     print(
-        f"🎉 Done: {dict_res['reviewers']} reviewers (Heading 1), "
-        f"{dict_res['question_headings']} question headings (Heading 2), "
+        f"🎉 Done: {dict_res['reviewers']} reviewers (H1), "
+        f"{dict_res['question_headings']} questions (H2), "
+        f"{dict_res['caption_headings']} fig/table captions (H3), "
         f"{dict_res['filled_items']} filled / {dict_res['blank_items']} blank responses, "
-        f"{dict_res['unique_formulas']} unique LaTeX->OMML equations, "
+        f"{dict_res['unique_formulas']} unique OMML equations, "
         f"{dict_res['images']} inline images -> {dict_res['path_out']}"
     )
     ### to here

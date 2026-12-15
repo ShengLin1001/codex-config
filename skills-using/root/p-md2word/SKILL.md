@@ -1,78 +1,95 @@
 ---
 name: p-md2word
-description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebuttal, or academic manuscript into a Word (.docx) document for PJ, or tuning Word typography, native subscripts/superscripts, LaTeX/OMML formulas, Navigation Pane headings, and figure layout. Do NOT generate or reformat an academic .docx from Markdown without loading this skill first. 触发：md 转 word、生成 word 版、导出 docx、审稿回复 word、response letter word、word 排版、word 公式、word 导航栏标题、word 上下标、p-md2word。"
+description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebuttal, or academic manuscript into a Word (.docx) document for PJ, or tuning Word typography, fixed line spacing, native subscripts/superscripts, LaTeX/OMML/VisualTeX MathType formulas, Navigation Pane headings (Reviewer/Question/Figure/Table), DOI reference hyperlinks, and figure layout. Do NOT generate or reformat an academic .docx from Markdown without loading this skill first. 触发：md 转 word、生成 word 版、导出 docx、审稿回复 word、response letter word、word 排版、word 固定行距、word 公式、word 导航栏标题、word 上下标、word 超链接、VisualTeX、p-md2word。"
 ---
 
 # P MD2Word
 
-将 PJ 的 Markdown 审稿回复信（Response Letter）或学术文稿高保真转为出版级 Word（`.docx`）。版式基线提炼自本组 *Acta Materialia* 2026 审改终稿，跨平台兼容 Windows 与 macOS Word，**严禁混合手拼杂乱公式、位置偏移假上下标、Unicode 假上下标及图片与图注分页拆开**。
+将 PJ 的 Markdown 审稿回复信（Response Letter）或学术文稿高保真转为出版级 Word（`.docx`）。版式基线对齐本组 *Acta Materialia* 2026 审改终稿，跨平台兼容 Windows 与 macOS Word，并原生兼容 **VisualTeX（Windows）一键转原生 MathType 7 OLE（`Equation.DSMT4`）**。
 
 ## 边界
 
-- Markdown 是内容权威源，`.docx` 是派生物；转换过程只做排版映射与局部选段过滤（如跳过 cover letter、对未完成问题留空 `Response:`，或用 `-blank_closing_tail` 暂将红字改稿收尾句截断为 `…, we …`），**不改动源 `.md` 文本与数据**。
-- 跨平台运行（Windows + macOS）：脚本依赖 `python-docx`、`Pillow`、`lxml` 与 `pandoc`（优先调系统 `pandoc`，否则自动回退 Python 包 `pypandoc-binary` 内置二进制，无 MathType / WMF 依赖）；在 Windows 可选经 Microsoft Word COM 导出 PDF 并转 PNG 逐页目检。
+- Markdown 是内容权威源，`.docx` 是派生物；转换过程只做排版映射、选段过滤、引用超链接注入与 `-blank_closing_tail` 结尾截断，**不改动源 `.md` 文本与数据**。
+- 跨平台运行（Windows + macOS）：脚本依赖 `python-docx`、`Pillow`、`lxml` 与 `pandoc`（优先系统 `pandoc`，否则回退 `pypandoc-binary` 内置二进制）。在 Windows 如需 MathType 7 风格原生 OLE 公式，先由脚本导出 MathType 兼容 OMML 底稿，再用已安装的 **VisualTeX**（`D:\software\office\VisualTeX\`）Word 加载项一键「OMML → MathType OLE」批量转换。
 
 ## 核心排版规范（AM 2026 基线 + 本组硬约束）
 
-### 1. 页面、字体与行距
+### 1. 页面、字体与样式级固定行距（含公式行距防抖动）
 - **纸张与边距**：A4 纵向（`21.0 × 29.7 cm`），页边距上/下 `2.54 cm`、左/右 `3.175 cm`（可用版心宽度 `14.65 cm`）。
-- **页眉与页脚**：无页眉；默认页脚居中放纯数字页码（`PAGE` 域，Times New Roman `9 pt`）。
-- **全篇字体与字号**：西文（`ascii` / `hAnsi` / `cs`）统一 **`Times New Roman`**，东亚字体槽（`eastAsia`）设 `宋体`；**全篇统一 `12 pt`**（含文档标题、Reviewer 标题、审稿人原话、作者回复、图注），两端对齐（`justify`），**1.5 倍行距**，段前/段后 `0 pt`。数学公式统一由 Word 公式字体 **`Cambria Math 12 pt`** 渲染，并在 `word/settings.xml` 写入标准 `<m:mathPr>`。
+- **页眉与页脚**：无页眉；默认页脚居中放纯数字页码（`PAGE` 域，Times New Roman `9 pt`，单倍行距）。
+- **全篇字体与字号**：西文（`ascii` / `hAnsi` / `cs`）统一 **`Times New Roman`**，东亚字体槽（`eastAsia`）设 `宋体`；全篇统一 **`12 pt`**，两端对齐（`justify`），段前/段后 `0 pt`。
+- **样式级固定行距（硬约束）**：
+  - 含 MathType / OMML 行内公式时若用倍行距，不同公式高度会导致同段行距忽宽忽窄。必须在 **`docDefaults`、`Normal`、`Heading 1`、`Heading 2`、`Heading 3` 样式层与段落层统一设定固定行距（`lineRule="exact"`，默认 `24.0 pt` / `480 twips`，对齐 AM 2026 的 `23.5–25 pt` 基线，可用 `-line_spacing_pt` 微调）**。
+  - **插图与独立公式段例外**：内联图片所在段**严禁**设 `exact` 固定行距（否则整张图会被裁成 24 pt 细条），必须显式设回单倍行距（`SINGLE / 1.0`）。
 
-### 2. 导航栏层级与内容角色样式表
+### 2. 三级导航栏大纲与内容角色样式表
 
-| 角色 | Word 样式 / 导航层级 | 字体与字号 | 颜色 | 字形 / 边框 | 首行缩进 / 分页 |
+| 角色 | Word 样式 / 导航层级 | 字体与字号 | 颜色 | 字形 / 边框 | 缩进 / 分页 |
 |---|---|---|---|---|---|
 | 文档总标题 | `Normal` | TNR `12 pt` | 黑 `#000000` | **加粗** | 无缩进，后接 1 空段 |
 | `Reviewer #N` 标题 | **`Heading 1`**（导航 1 级） | TNR `12 pt` | 黑 `#000000` | **加粗 + 单下划线** | 无缩进，`keep_with_next=True`（除首节外默认新页起） |
 | 审稿人总评 | `Normal` | TNR `12 pt` | 深蓝 `#2F5496` | *斜体* | 无缩进，逐字保留原文 |
-| **每条审稿人问题（首段）** | **`Heading 2`**（导航 2 级） | TNR `12 pt` | 深蓝 `#2F5496` | *斜体*（不额外插入冗余标题行） | 无缩进，`keep_with_next=True`；多段问题的续段用 `Normal` 以免重复进导航栏 |
+| **每条审稿人问题（首段）** | **`Heading 2`**（导航 2 级） | TNR `12 pt` | 深蓝 `#2F5496` | *斜体*（不额外插冗余标题行） | 无缩进，`keep_with_next=True`；多段续段用 `Normal` 防重复进大纲 |
+| **每张图注 / 表格标题** | **`Heading 3`**（导航 3 级） | TNR `12 pt` | 黑 `#000000` | **`Fig. R<N>. <首句>.` / `Table R<N>.` 加粗 + `(a)` `(a–c)` 子图号加粗** | 无缩进，图注 `keep_together=True`、表标题 `keep_with_next=True` |
 | 作者回复首段 | `Normal` | TNR `12 pt` | 黑 `#000000` | 仅同行 **`Response:` 加粗** | **无缩进** |
 | 作者回复后续自然段 | `Normal` | TNR `12 pt` | 黑 `#000000` | 正体 | **首行缩进 2 字符（`0.85 cm` / `480 twips`）** |
-| 改稿位置收尾句 | `Normal` | TNR `12 pt` | 纯红 **`#FF0000`** | **单下划线**（另起独立一段） | 首行缩进 `0.85 cm`；正文未定稿时可加 `-blank_closing_tail` 保留 `, we …` |
+| 改稿位置收尾句 | `Normal` | TNR `12 pt` | 纯红 **`#FF0000`** | **单下划线**（另起独立一段） | 首行缩进 `0.85 cm`；未改完正文时可加 `-blank_closing_tail` 截断为 `, we …` |
 | 拟修订正文引文块 | `Normal` | TNR `12 pt` | 蓝 **`#0070C0`** | 正体 + 左细蓝竖线 | 左缩进 `0.85 cm` |
-| 图注（`Fig. R1.`） | `Normal` | TNR `12 pt` | 黑 `#000000` | **`Fig. R<N>. <首句>.` 加粗 + `(a)` `(a–c)` 子图号加粗** | 无缩进，`keep_together=True` |
+| 括号引用文献超链接 | `<w:hyperlink>` | TNR `12 pt` | 蓝 **`#0070C0`** | **单下划线**（保留期刊名斜体） | 指向核验过的真实 `https://doi.org/...` 或官网 URL |
 
-- **清理 `Heading 1/2` 主题字体**：必须覆写 `styles.xml` 中 `Heading 1/2` 定义并剥离 `asciiTheme`/`themeColor`，避免在 Word 导航栏点击或编辑标题时回退为 Calibri 大蓝字。
-- **去审阅标红原则**：Markdown 审阅草稿中用 `<span style="color:#D93025">` 标出的单轮临时 diff 红字，导出干净 Word 时**默认还原为正文黑字**（加 `-keep_diff_red` 才保留）；仅 `<u><span style="color:#D93025">...</span></u>` 独立行改稿收尾句始终输出为 `#FF0000` 红字加下划线。
+- **清理 `Heading 1/2/3` 主题属性**：必须剥离 `styles.xml` 中 `Heading 1/2/3` 的 `asciiTheme`/`themeColor` 并覆写为 `Times New Roman 12 pt` 与对应颜色，外观与普通段/图注完全一致，不冒出 Calibri 大蓝字。
+- **去审阅标红原则**：Markdown 审阅草稿中用 `<span style="color:#D93025">` 标出的单轮临时 diff 红字，导出干净 Word 时默认还原黑字（加 `-keep_diff_red` 才保留）；仅 `<u><span style="color:#D93025">...</span></u>` 独立行改稿收尾句始终输出为 `#FF0000` 红字加下划线。
 
-### 3. LaTeX 公式统一渲染与上下标硬红线（最易踩坑）
-- **所有 `$...$` / `$$...$$` 统一走 Pandoc LaTeX → Word 原生 OMML（`<m:oMath>` / `<m:oMathPara>`）**：
-  - **严禁把简单公式拆成普通文本、复杂公式手拼 OMML**：同一段内混用两种渲染会导致字体/字号/间距/上下标高度错乱，且普通文本无法在 Word 公式编辑器中按 LaTeX 修改。
-  - **单次批处理转换**：整篇去重收集全部 LaTeX 公式后，一次调用 `pandoc -f markdown+tex_math_dollars -t docx` 生成标准 Word OMML（支持 `\sqrt`、`\frac`、`\bar`、`\mathbf`、上撇号+下标 `b'_{30^\circ}` 等全部 LaTeX 语法），在 Windows / macOS Word 中双击即可直接切到 `{ } LaTeX` 模式原生编辑。
-  - **三项必做 OMML 后处理**：
-    1. **修复 Pandoc OOXML schema 违规**：Pandoc 对 `\text{}` 同时输出 `<m:nor/>` 与 `<m:sty m:val="p"/>`，违反 OOXML `CT_RPR` 规范；必须删除与 `<m:nor/>` 共存的 `<m:sty>`，否则 `officecli validate` 报错。
-    2. **晶面指数上划线居中**：将 Pandoc 默认的 `U+203E` 上划线替换为 Word 原生组合上划线 **`U+0304`**（`<m:accPr><m:chr m:val="̄"/>`），使 `{10\bar{1}0}`、`[1\bar{1}0]`、`\bar{a}_\parallel` 的上划线紧贴字符正上方。
-    3. **统一字号颜色与正体粗体**：为每个 `<m:r>` 及 `<m:ctrlPr>` 注入 `Cambria Math 12 pt` 并继承上下文颜色/下划线（审稿人深蓝 `#2F5496`、红字收尾句 `#FF0000`）；对源码含 `\mathbf` 且不含 `\boldsymbol`/`\bm` 的公式将 Pandoc 的 `bi` 修正为 `b`（正体粗体），并预处理 `\AA` → `Å` 兼容旧版 Pandoc。
-- **普通文本上下标禁区**：正文非公式文本中**绝对禁止** `<w:position>` 位置偏移假上下标与 `²³⁴⁵⁶⁷⁸⁹⁰¹⁻⁺₀₁₂₃₄₅₆₇₈₉` Unicode 假上下标，必须使用 Word 原生 `<w:vertAlign>`（`run.font.superscript/subscript = True`）。
+### 3. 公式规范（纯数字分流 + 正斜体纪律 + VisualTeX MathType OLE 兼容）
+- **纯标量/纯单位回正文 TNR，不进公式框**：`$7.2$`、`$-3.3\%$`、`$0.297\text{ nm}$`、`$187.4\text{ mJ/m}^2$`、`$30^\circ$`、`$(111)$`、`$[0001]$`、`$\mathrm{ICOBI}$` 等不含数学变量的纯数字、单位与无上划线晶面指数，直接用 **Times New Roman + 原生 `<w:vertAlign>`** 输出（严禁 `<w:position>` 位置偏移假上下标与 Unicode 假上下标 `²³₀₁`），避免把普通数字变成多余的 OLE 框。
+- **全部真公式走 Pandoc 批量 LaTeX → Word OMML**：
+  - **上下标正斜体统一（硬约束）**：
+    - 专有名词/描述性文字下标与数字必须**正体**（如 $E_{\mathrm{F}}$ 费米能、$C_{\mathrm{s}}$ 球差系数、$E_{\mathrm{Barrier}}$、$\gamma_{\mathrm{usf}}$、$\Delta E_0^{\mathrm{H-F}}$、$\mathbf{b}_{30^\circ}$ 中的 `30°` 与 `90°`）；
+    - 仅运行数学指标/坐标轴用*斜体*（如 $d_i^{\min}$ 中的 $i$、$\varepsilon_{xx}/\varepsilon_{yy}/\varepsilon_{xy}$ 中的 $x, y$）。
+    - **禁止把图注外层加粗 `<w:b/>` 注入 OMML `<w:rPr>`，且必须给纯数字 `<m:r>` 显式加 `<m:sty m:val="p"/>`**：否则 VisualTeX 转 MathType MTEF 时会把加粗图注中的 `b_{30°}`/`b_{90°}` 数字误转为斜体。
+  - **Pandoc + VisualTeX MathType OLE（`Equation.DSMT4`）五项必做兼容规则**：
+    1. **修补 Pandoc schema 违规**：删除与 `<m:nor/>` 共存的 `<m:sty>`（否则 `officecli validate` 报错）。
+    2. **保留 `U+203E` 上划线**：`<m:accPr><m:chr m:val="‾"/>` 必须保持 `U+203E`（或 `U+00AF`），**绝不**改为 `U+0304`；VisualTeX `MathTypeMtefTemplates.cs` 仅把 `U+203E/U+00AF` 映射为 MathType 原生 `TemplateOverbar`，`U+0304` 会变黑菱形问号。
+    3. **垂直号 `U+27C2` → `U+22A5`**：Pandoc 对 `\perp` 输出 `U+27C2`（`⟂`），MathType 8-bit `Symbol` 字体只认 `U+22A5`（`⊥`），必须替换。
+    4. **公式末尾 `\text{ \AA}` 剥离到正文 TNR**：MathType 8-bit 文本编码无法直接映射公式内的 `Å`（`U+00C5`）会变 `?`，自动剥离为公式后紧跟的 TNR `" Å"`。
+    5. **公式内 `–`（`U+2013`）转 ASCII `-`**：防止 `1\text{–}10\,b^3`、`2.30\text{–}2.80` 在 MathType MTEF 中变 `?`。
+    6. **正体粗体 `\mathbf`**：源码含 `\mathbf` 且不含 `\boldsymbol`/`\bm` 时将 Pandoc 的 `bi` 修正为 `b`。
 
-### 4. 插图与分页防拆
-- 全部插图采用内联模式（`wp:inline`，零浮动锚点）、水平居中，图片段**强制设置 `keep_with_next = True`** 绑定紧随图注，避免图与图注跨页分离；多行审稿人引文内的 `<br>` 拆成独立段落，避免两端对齐下软回车拉宽单词间距。
-- 等比缩放：宽多面板图（宽高比 `>= 1.15`）铺至 `14.5 cm`（~99% 版心），方图/纵长图按比例收窄至 `10.5–14.5 cm` 且单图高度封顶 `18.8 cm`。
+### 4. 引用文献超链接（对齐 AM 2026 规范）
+- Response Letter 中括号引用的文献（包括 `Ref. [N]`、`Refs. [N, M]` 以及新补引的 `(Author et al., Journal Vol, Page, Year)`）一律插入 Word 原生可点击 `<w:hyperlink>`（蓝字 `#0070C0` + 单下划线，保留期刊名斜体），指向**经实测核验的真实 DOI (`https://doi.org/...`) 或官方页面 URL**（严禁凭记忆编造 DOI）。
+- 源 `.md` 可直接写标准 Markdown 链接 `[文本](https://doi.org/...)`，或在 `.md` 冻结不改时通过 `-ref_links <path.json>` 注入（JSON 含 `ref_numbers` 与 `citations` 两张映射表）。
 
-## 标准转换与验收命令
+### 5. 插图与分页防拆
+- 全部插图采用内联模式（`wp:inline`）、水平居中、单倍行距（绝不设 `exact`），图片段强制 `keep_with_next = True` 绑定紧随的 `Heading 3` 图注；多行审稿人引文内的 `<br>` 拆成独立段落。
+- 等比缩放：宽多面板图（宽高比 `>= 1.15`）铺至 `14.5 cm`，方图/纵长图按比例收窄至 `10.5–14.5 cm` 且单图高度封顶 `18.8 cm`。
+
+## 标准转换、VisualTeX 批量转 MathType 与验收命令
 
 ```bash
-# 1. 转换整份或精选部分 Response Letter
-#    -include_items 之外的问题保留 Question 原文（Heading 2）且 Response 留空
-#    -blank_closing_tail 可在正文尚未定稿时把红字结尾句统一截断为 ", we …"（不改动源 .md）
+# 1. 生成带样式级固定行距、三级导航大纲（Reviewer/Question/Fig）、DOI 超链接与 MathType 兼容 OMML 的 Word
 python <本 skill 目录>/scripts/md2word_rl.py \
   -input path/to/Response_Letter.md \
   -output path/to/Response_Letter.docx \
   -skip_cover \
   -include_items R1Q1,R1Q2,R1Q5,R2Q1,R2Q2,R3Q1,R4Q1 \
-  -blank_closing_tail
+  -blank_closing_tail \
+  -line_spacing_pt 24.0 \
+  -ref_links path/to/ref_links.json
 
-# 2. OOXML 自动硬校验（含 0 <w:position>、0 无效 OMML、导航栏 H1/H2 覆盖、图片 keepNext 全覆盖）
+# 2. OOXML 自动硬校验（含固定行距样式、插图防裁切、H1/H2/H3、超链接解析、0 <w:position>、0 无效 OMML）
 python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Letter.docx
 
-# 3. （Windows 可选）经 Word COM 转 PDF 并逐页渲染 PNG 视觉验收
+# 3. （Windows 可选）经 VisualTeX Word 加载项一键将全部 OMML 转为原生 MathType 7 OLE（Equation.DSMT4）
+#    启动 D:\software\office\VisualTeX\visualtex.exe 后在 Word 顶部 VisualTeX 选项卡 -> 格式转换 ->
+#    全文 Word 公式转为 MathType OLE（或经 COM 调 VisualTeX.WordVsto.Object.OnConvertOmmlToMathTypeDocument($null)）。
+
+# 4. （Windows 可选）经 Word COM 导出 PDF 并逐页渲染 PNG 视觉验收（重点查 0 问号/黑菱形、固定行距无裁切）
 python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Letter.docx -export_pdf_dir /tmp/word_preview
 ```
 
 ## 交付前自检
 
-- [ ] `check_word_rl.py` 全部通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`soft_br_in_justify = 0`、`missing_keep_next = 0`、`H1/H2 > 0`。
+- [ ] `check_word_rl.py` 12 项全通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`soft_br_in_justify = 0`、`styles_exact_ok = True`、`images_exact_clip = 0`、`missing_keep_next = 0`、`H1/H2/H3` 完整、`bad_hyperlinks = 0`。
 - [ ] （本机装有 `officecli` 时）`officecli validate <file.docx>` 报 0 errors。
-- [ ] 所有保留 Question 但未写 Response 的条目均正确留出空白 `Response:` 段落且进入导航栏 2 级标题。
-- [ ] 导出 PDF/PNG 目检确认：全篇公式为统一干净的 Cambria Math Word 公式（晶面指数上划线居中、`\mathbf` 正体粗体、无混合字体割裂）、图与图注不分页拆开、审稿人深蓝斜体与红字下划线收尾句风格一致。
+- [ ] 如已用 VisualTeX 转 MathType OLE：全篇 PDF 文本扫描 0 异常 `?`/黑菱形，目检确认无斜体数字（如 `b_{30°}`/`b_{90°}`）、无行距忽宽忽窄、无分式/上划线裁切。
+- [ ] Word 导航栏确认三级大纲完整可跳转：`Reviewer #N (H1) → 各条 Question (H2) → 每张 Fig./Table (H3)`；所有括号引用文献可点击打开对应 DOI。
