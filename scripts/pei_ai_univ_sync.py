@@ -32,6 +32,9 @@ Functions:
     run_local_sync            -- 在当前宿主机执行已选目标的完整同步
     check_local_git_ready     -- 多端编排前校验本机 git 干净且无未推提交
     generate_remote_cmd       -- 构造远端非交互 SSH 同步命令（普通字符串拼接）
+    generate_bundle_apply_cmd -- 构造远端接收 stdin bundle 并快进 origin/main 的 SSH 命令
+    create_incremental_bundle -- 在本机打包 remote_head..main 的增量 git bundle
+    sync_remote_via_bundle    -- 远端 git pull 断网时的 SSH 增量 bundle 自动回退
     run_remote_host           -- 经非交互 SSH 在单台远端主机拉代码并同步
     build_parser              -- 构造 CLI 参数解析器
 """
@@ -41,6 +44,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -383,11 +387,11 @@ def generate_remote_cmd(dict_cfg, ltarget, skip_git=False, skip_test=False, dry_
         lpart.append(str(dict_cfg["proxy_env"]))
     if not skip_git:
         # 远端有未提交 tracked 改动时立刻退出，绝不覆盖陌生改动
-        lpart.append("git diff --quiet && git diff --cached --quiet || (echo REMOTE_REPO_DIRTY >&2; exit 2)")
+        lpart.append("git diff --quiet && git diff --cached --quiet || (echo REMOTE_REPO_DIRTY >&2; exit 1)")
         if dry_run:
             lpart.append("git fetch origin && git status -sb")
         else:
-            lpart.append("git pull --ff-only origin main")
+            lpart.append("git pull --ff-only origin main || (echo REMOTE_PULL_FAILED >&2; exit 1)")
 
     lpy_cmd = [str(dict_cfg["python"]), "scripts/pei_ai_univ_sync.py", "-local"]
     if ltarget:
@@ -402,7 +406,146 @@ def generate_remote_cmd(dict_cfg, ltarget, skip_git=False, skip_test=False, dry_
     return "; ".join(lpart)
 
 
-def run_remote_host(host, dict_cfg, ltarget, skip_git=False, skip_test=False, dry_run=False):
+def generate_bundle_apply_cmd(dict_cfg, ltarget, skip_test=False):
+    """构造远端从 stdin 接收 bundle、快进 origin/main 与 main 并跑 -local 同步的命令。"""
+    lpy_cmd = [str(dict_cfg["python"]), "scripts/pei_ai_univ_sync.py", "-local"]
+    if ltarget:
+        lpy_cmd.append("-targets")
+        lpy_cmd.extend(ltarget)
+    if skip_test:
+        lpy_cmd.append("-skip_test")
+    # cat 消费完 stdin 后给 Python 接 /dev/null，避免子进程误读已关闭的管道；
+    # 模板用末尾 XXXXXX 兼容 macOS BSD mktemp 与 Linux GNU mktemp
+    lpart = [
+        "set -e",
+        "export PYTHONUTF8=1 PYTHONIOENCODING=utf-8",
+        "cd " + str(dict_cfg["repo"]),
+        "git diff --quiet && git diff --cached --quiet || (echo REMOTE_REPO_DIRTY >&2; exit 1)",
+        "tmp_bundle=$(mktemp /tmp/codex-sync.XXXXXX)",
+        "trap 'rm -f $tmp_bundle' EXIT",
+        "cat > $tmp_bundle",
+        "git fetch $tmp_bundle refs/heads/main:refs/remotes/origin/main",
+        "git merge --ff-only origin/main",
+        " ".join(lpy_cmd) + " </dev/null",
+        "echo SYNC_HEAD=$(git rev-parse --short HEAD)",
+    ]
+    return "; ".join(lpart)
+
+
+def create_incremental_bundle(path_repo_root, remote_head):
+    """生成发往远端的 git bundle 字节流；remote_head 已等于本机 main 时返回 None。"""
+    p_local = subprocess.run(
+        ["git", "-C", str(path_repo_root), "rev-parse", "refs/heads/main"],
+        capture_output=True,
+        text=True,
+    )
+    if p_local.returncode != 0:
+        fail(f"无法读取本机 main 提交哈希：{p_local.stderr.strip()}")
+    local_head = p_local.stdout.strip()
+    if remote_head == local_head:
+        return None
+
+    # 校验远端 HEAD 是本机 main 的祖先，避免静默覆盖已分叉的远端历史
+    p_anc = subprocess.run(
+        ["git", "-C", str(path_repo_root), "merge-base", "--is-ancestor", remote_head, "refs/heads/main"],
+        capture_output=True,
+        text=True,
+    )
+    if p_anc.returncode == 0:
+        rev_spec = remote_head + "..refs/heads/main"
+    else:
+        fail(f"远端提交 {remote_head[:8]} 不是本机 main（{local_head[:8]}）的祖先，拒绝 bundle 回退，请人工核对分叉。")
+
+    with tempfile.TemporaryDirectory(prefix="codex-bundle-") as tmp:
+        path_bundle = Path(tmp) / "sync.bundle"
+        p_mk = subprocess.run(
+            ["git", "-C", str(path_repo_root), "bundle", "create", str(path_bundle), rev_spec],
+            capture_output=True,
+            text=True,
+        )
+        if p_mk.returncode != 0:
+            fail(f"生成增量 git bundle 失败：{p_mk.stderr.strip()}")
+        return path_bundle.read_bytes()
+
+
+def print_filtered_stderr(text_stderr):
+    """过滤 OpenSSH 后量子密钥告警噪声，保留真实报错输出。"""
+    if not text_stderr:
+        return
+    for line in text_stderr.splitlines():
+        if "post-quantum key exchange" in line or "store now, decrypt later" in line or "openssh.com/pq.html" in line:
+            continue
+        print(line, file=sys.stderr)
+
+
+def parse_sync_head(text_stdout):
+    head = "unknown"
+    for line in text_stdout.splitlines():
+        if line.startswith("SYNC_HEAD="):
+            head = line.split("=", 1)[1].strip()
+    return head
+
+
+def sync_remote_via_bundle(host, dict_cfg, path_repo_root, ltarget, skip_test=False, t0=None):
+    """远端直连 GitHub 失败时，自动经 SSH stdin 推送增量 bundle 更新 origin/main 与 main 再同步。"""
+    t_start = t0 if t0 is not None else time.monotonic()
+    bin_ssh = "ssh.exe" if sys.platform.startswith("win") else "ssh"
+    warn(f"[{host}] 远端 git pull 失败，启用 SSH 增量 bundle 离线回退…")
+
+    p_head = subprocess.run(
+        [
+            bin_ssh, "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
+            str(dict_cfg["ssh"]),
+            "cd " + str(dict_cfg["repo"]) + " && git rev-parse HEAD",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if p_head.returncode != 0:
+        print_filtered_stderr(p_head.stderr)
+        return {"host": host, "ok": False, "exit": p_head.returncode, "head": "unknown", "elapsed": time.monotonic() - t_start}
+
+    remote_head = p_head.stdout.strip().splitlines()[-1].strip()
+    bundle_bytes = create_incremental_bundle(path_repo_root, remote_head)
+
+    if bundle_bytes is None:
+        print(f"📍 [{host}] 远端 HEAD 已与本机 main 一致（{remote_head[:7]}），跳过拉取直接执行 -local 同步")
+        remote_cmd = generate_remote_cmd(dict_cfg, ltarget=ltarget, skip_git=True, skip_test=skip_test, dry_run=False)
+        proc = subprocess.run(
+            [bin_ssh, "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", str(dict_cfg["ssh"]), remote_cmd],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        stdout_text = proc.stdout or ""
+        stderr_text = proc.stderr or ""
+    else:
+        print(f"📦 [{host}] 推送增量 bundle（{len(bundle_bytes)} B，基线 {remote_head[:7]}）并快进 origin/main…")
+        apply_cmd = generate_bundle_apply_cmd(dict_cfg, ltarget=ltarget, skip_test=skip_test)
+        proc = subprocess.run(
+            [bin_ssh, "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", str(dict_cfg["ssh"]), apply_cmd],
+            input=bundle_bytes,
+            capture_output=True,
+        )
+        stdout_text = (proc.stdout or b"").decode("utf-8", errors="replace")
+        stderr_text = (proc.stderr or b"").decode("utf-8", errors="replace")
+
+    if stdout_text:
+        print(stdout_text.rstrip())
+    print_filtered_stderr(stderr_text)
+    return {
+        "host": host,
+        "ok": proc.returncode == 0,
+        "exit": proc.returncode,
+        "head": parse_sync_head(stdout_text),
+        "elapsed": time.monotonic() - t_start,
+    }
+
+
+def run_remote_host(host, dict_cfg, path_repo_root, ltarget, skip_git=False, skip_test=False, dry_run=False):
     print(f"================ ▶️ 远端同步 [{host}] ({dict_cfg['ssh']}:{dict_cfg['repo']})")
     bin_ssh = "ssh.exe" if sys.platform.startswith("win") else "ssh"
     remote_cmd = generate_remote_cmd(
@@ -420,25 +563,28 @@ def run_remote_host(host, dict_cfg, ltarget, skip_git=False, skip_test=False, dr
         encoding="utf-8",
         errors="replace",
     )
+    stderr_text = proc.stderr or ""
+    if proc.returncode != 0 and not skip_git and not dry_run and "REMOTE_PULL_FAILED" in stderr_text and "REMOTE_REPO_DIRTY" not in stderr_text:
+        print_filtered_stderr(stderr_text)
+        return sync_remote_via_bundle(
+            host,
+            dict_cfg,
+            path_repo_root=path_repo_root,
+            ltarget=ltarget,
+            skip_test=skip_test,
+            t0=t0,
+        )
+
     elapsed = time.monotonic() - t0
     if proc.stdout:
         print(proc.stdout.rstrip())
-    if proc.stderr:
-        for line in proc.stderr.splitlines():
-            # 过滤 OpenSSH 后量子密钥告警噪声，保留真实报错
-            if "post-quantum key exchange" in line or "store now, decrypt later" in line or "openssh.com/pq.html" in line:
-                continue
-            print(line, file=sys.stderr)
+    print_filtered_stderr(stderr_text)
 
-    head = "unknown"
-    for line in proc.stdout.splitlines():
-        if line.startswith("SYNC_HEAD="):
-            head = line.split("=", 1)[1].strip()
     return {
         "host": host,
         "ok": proc.returncode == 0,
         "exit": proc.returncode,
-        "head": head,
+        "head": parse_sync_head(proc.stdout or ""),
         "elapsed": elapsed,
     }
 
@@ -525,6 +671,7 @@ else:
             dict_res = run_remote_host(
                 host,
                 DICT_HOST[host],
+                path_repo_root=path_repo_root,
                 ltarget=ltarget_explicit,
                 skip_git=args.skip_git,
                 skip_test=args.skip_test,

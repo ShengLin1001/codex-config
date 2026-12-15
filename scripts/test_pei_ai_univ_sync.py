@@ -107,10 +107,10 @@ def check_macmini_autodetect_skips_claude():
 
 
 def check_remote_cmd_builder():
-    """验证远端命令构造：含 UTF-8 环境变量、zcm6 代理、脏库中断与参数透传。"""
+    """验证远端命令构造与离线 bundle 应用命令：含 UTF-8、zcm6 代理、脏库中断与参数透传。"""
     src = PATH_SYNC.read_text(encoding="utf-8")
     start = src.index("def generate_remote_cmd(")
-    end = src.index("\n\ndef run_remote_host(", start)
+    end = src.index("\n\ndef generate_bundle_apply_cmd(", start)
     ns = {}
     exec(src[start:end], ns)
     fn = ns["generate_remote_cmd"]
@@ -125,6 +125,7 @@ def check_remote_cmd_builder():
     assert "PYTHONUTF8=1" in cmd_zcm6
     assert "HTTPS_PROXY=http://127.0.0.1:37897" in cmd_zcm6
     assert "REMOTE_REPO_DIRTY" in cmd_zcm6
+    assert "REMOTE_PULL_FAILED" in cmd_zcm6
     assert "git pull --ff-only origin main" in cmd_zcm6
     assert "~/mysoft/env/pyenv/codex/bin/python scripts/pei_ai_univ_sync.py -local" in cmd_zcm6
 
@@ -137,11 +138,88 @@ def check_remote_cmd_builder():
     )
     assert "git fetch origin" in cmd_mac_dry and "git pull" not in cmd_mac_dry
     assert "-targets agy codex -skip_test -dry_run" in cmd_mac_dry
-    print("✅ generate_remote_cmd 断言通过")
+
+    start_b = src.index("def generate_bundle_apply_cmd(")
+    end_b = src.index("\n\ndef create_incremental_bundle(", start_b)
+    exec(src[start_b:end_b], ns)
+    cmd_bundle = ns["generate_bundle_apply_cmd"](
+        {"repo": "~/mysoft/pei/codex-config", "python": "~/mysoft/env/pyenv/codex/bin/python"},
+        ltarget=["agy"],
+        skip_test=False,
+    )
+    assert "mktemp /tmp/codex-sync.XXXXXX)" in cmd_bundle
+    assert "refs/heads/main:refs/remotes/origin/main" in cmd_bundle
+    assert "git merge --ff-only origin/main" in cmd_bundle
+    assert "-targets agy </dev/null" in cmd_bundle
+    print("✅ generate_remote_cmd 与 generate_bundle_apply_cmd 断言通过")
+
+
+def check_incremental_bundle_roundtrip():
+    """用两个临时 git 仓库实测 create_incremental_bundle + 快进更新 refs/remotes/origin/main 与 main。"""
+    src = PATH_SYNC.read_text(encoding="utf-8")
+    start = src.index("def create_incremental_bundle(")
+    end = src.index("\n\ndef print_filtered_stderr(", start)
+    ns = {
+        "Path": Path,
+        "subprocess": subprocess,
+        "tempfile": tempfile,
+        "fail": lambda m: (_ for _ in ()).throw(RuntimeError(m)),
+    }
+    exec(src[start:end], ns)
+    fn_bundle = ns["create_incremental_bundle"]
+
+    with tempfile.TemporaryDirectory(prefix="sync-bundle-test-") as tmp:
+        path_tmp = Path(tmp).resolve()
+        path_local = path_tmp / "local"
+        path_remote = path_tmp / "remote"
+        path_local.mkdir()
+
+        def git(path_cwd, *largs):
+            return subprocess.run(
+                ["git", "-C", str(path_cwd), *largs],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+        git(path_local, "init", "-b", "main")
+        git(path_local, "config", "user.name", "Test")
+        git(path_local, "config", "user.email", "test@example.com")
+        (path_local / "a.txt").write_text("v1\n", encoding="utf-8")
+        git(path_local, "add", "a.txt")
+        git(path_local, "commit", "-m", "init")
+        base_head = git(path_local, "rev-parse", "HEAD")
+
+        # 克隆模拟远端仓库（初始停在 base_head）
+        subprocess.run(["git", "clone", str(path_local), str(path_remote)], check=True, capture_output=True)
+
+        # 相同提交返回 None（避免生成空 bundle）
+        assert fn_bundle(path_local, base_head) is None
+
+        # 本机新增提交后生成增量 bundle
+        (path_local / "a.txt").write_text("v2\n", encoding="utf-8")
+        git(path_local, "add", "a.txt")
+        git(path_local, "commit", "-m", "v2")
+        new_head = git(path_local, "rev-parse", "HEAD")
+
+        bundle_bytes = fn_bundle(path_local, base_head)
+        assert bundle_bytes and bundle_bytes.startswith(b"# v2 git bundle"), bundle_bytes[:30]
+
+        path_bfile = path_tmp / "recv_bundle"
+        path_bfile.write_bytes(bundle_bytes)
+        git(path_remote, "fetch", str(path_bfile), "refs/heads/main:refs/remotes/origin/main")
+        git(path_remote, "merge", "--ff-only", "origin/main")
+
+        assert git(path_remote, "rev-parse", "HEAD") == new_head
+        assert git(path_remote, "rev-parse", "origin/main") == new_head
+        assert git(path_remote, "status", "-sb") == "## main...origin/main"
+
+    print("✅ create_incremental_bundle 端到端增量打包与 origin/main 快进断言通过")
 
 
 if __name__ == "__main__":
     check_local_isolated_sync()
     check_macmini_autodetect_skips_claude()
     check_remote_cmd_builder()
+    check_incremental_bundle_roundtrip()
     print("🎉 pei_ai_univ_sync 全部自测通过")
