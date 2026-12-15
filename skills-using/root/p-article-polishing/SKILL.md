@@ -1,6 +1,6 @@
 ---
 name: p-article-polishing
-description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or translating Chinese-to-English an academic manuscript, section, abstract, title, or figure caption. Do NOT invoke for a diagnosis-only request (that is p-article-evaluated), for a journal Response Letter (p-response-letter), or for non-academic prose. 触发：写或改英文论文、定 outline、重排结构、润色措辞、帮我写 Discussion、中文稿改成英文、写图注或题目。"
+description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or translating Chinese-to-English an academic manuscript, section, abstract, title, or figure caption. Do NOT invoke for a diagnosis-only request (that is p-article-evaluated), for a journal Response Letter (p-response-letter), or for non-academic prose. 触发：写或改英文论文、审稿返修改正文或SI、定 outline、重排结构、润色措辞、帮我写 Discussion、中文稿改成英文、写图注或题目。"
 ---
 
 # P Article Polishing
@@ -77,6 +77,18 @@ description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or transl
 - 不主动增补技术细节：作者没要求的参数、设定、归因解释，不加进正文、SI 或括注。作者删过的内容，后续轮次不再加回。
 - **不虚构。**数值、误差、实验条件、文献引用及其结论、机理解释，一律只能来自作者提供的材料。原文含义不清、证据不足或前后矛盾时同样处理：列成待作者确认的问题，不用看起来合理的内容补位，也不用流畅措辞把缺口补平。新写任务同样适用：没有证据落点的句子不写，宁可在 outline 里留空等作者填。
 - 不做 Word 修订合并或接受、格式转换、参考文献管理、Git 提交、投稿。
+
+## 审稿返修最小必要改动（Surgical Revision）
+
+审稿返修修改正文/SI 时，目标是精准回应审稿关切，**不是整稿大润色**：
+
+- **三层边界**：
+  1. **锚点（必改）**：每处实质增改必须绑定具体审稿意见编号（如 `R1-2`、`R4-1`），无锚点不立项。
+  2. **联动（邻接顺畅）**：允许小幅微调直接受改动波及的前后过渡句、图表/章节引用与摘要/结论收口，避免机械拼接导致生硬或前后矛盾，但不借机重写整段。
+  3. **禁动（冻结区）**：与本次审稿无关且已润色定稿的章节、术语、原定口径与数值有效数字一律冻结，不顺手改词或扩写。
+- **主次分流与 SI 顺编**：正文只留服务故事主线的简明结论与趋势，详细参数对比与分支机制入 SI；SI 节号与图号按正文首次引用顺序严格单调顺编。
+- **中文审阅先行与批注防漏**：整节或全稿返修时，优先产出带审稿锚点的**中文审阅版 `.md`**（标题+自然段，禁宽表格与表内裸 `|` 防 Obsidian 跳光标），仅对本轮新改词句标色，待逻辑定稿后再 1:1 同步英文主稿。收到含作者行内批注（`==...==%%批注：...%%`）的文件时，若项目在 Git 管理下先提交一笔原始批注快照再改净稿；动手前先抽全量批注清单并核准所贴对象（具体图/段），收尾逐条核销并清除一切 AI 过程说明与占位套话。
+- **双向闭环自检**：返修稿交付前核对——① 回复信每条改稿承诺在正文/SI 有唯一落点；② 正文/SI 每处标色改动都能说出对应审稿号或直接逻辑衔接理由，答不出来的回退。
 
 ## 三种协作模式
 

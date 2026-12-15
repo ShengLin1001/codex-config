@@ -56,3 +56,4 @@ description: "ALWAYS invoke BEFORE connecting to or operating remote servers/clu
 - `IBRION=2` 报 `ZBRENT` 退出码仍为 0，判收敛须查 `OUTCAR` 的 `reached required accuracy`；卡住可改 `IBRION=1`。
 - 拟合二阶导（模量/Cij/HOEC）应变扫描用 `Gamma` 奇数网格，不用 `Auto <N>`；判平衡看 E(V) 极小值不看 Pulay 应力；`yin_vasp_plot_all` 汇总树软链只放底层 VASP 文件。
 - `mymetal/post/hoec_energy.py`：≥3 阶只用良态最小典型模式子集恰好求解，其余模式作独立交叉检验。
+- 大批次新体系重算前，先复查历史并行测试或以 1 个代表构型跑小规模并行提速测试，经 PJ 确认参数组合后再提交正式批次；开启 `LELF = .TRUE.`（如 `544-yin` `elf.F`）时**严禁 `KPAR > 1`**（会直接报错）。
