@@ -12,7 +12,9 @@
 
 macOS（Apple Silicon，zsh）。非交互 SSH 依赖 `~/.zshenv` 注入 `/opt/homebrew/bin` 与 `~/.local/bin`；调用 Homebrew 或 `uv`/`agy`/`codex` 工具若找不到命令，先查 `PATH` 或写全路径。
 
-本地代理走 Clash Verge Rev（`127.0.0.1:7897`）；网络排障注意保留 `100.64.0.0/10`（Tailscale）与校园网直连，不经代理。
+宿舍网络由上级路由器 `RAX3000Me`（OpenClash Redir-Host 透明代理，默认 `Final=DIRECT`）统一分流，本机日常不开 Clash Verge Rev；网络排障保留 `100.64.0.0/10`（Tailscale）与校园网直连。
+
+宿舍路由器运维优先走免密 `ssh router`（有线 `192.168.88.1`，Tailscale 备用 `ssh router-ts` `100.75.114.64`）：只读巡检温度/流量/日志、切换 OpenClash 节点或 `Final`（`DIRECT`/`Proxy`）、在 `/etc/openclash/custom/` 增删分流域名可直接执行，重启 OpenClash 前必须先通过 `SAFE_PATHS=/usr/share/openclash/ui /etc/openclash/clash -t -d /etc/openclash -f /etc/openclash/zju_dorm.yaml` 校验；修改 `/etc/config/{network,firewall,dropbear}`、`zju_keepalive.uc` 或 `/etc/tailscale/` 前必须先向用户二次确认。
 
 经 Tailscale 访问主力 Windows 电脑用 `ssh win`（`100.88.154.95`）；在任意远程计算集群（`zcm6`、`nc-n40`、`BSCC-A8`、`nc-e`、`dghpc` 等）规划、提交、监控或后处理 Slurm/VASP/LAMMPS/n2p2/GPU 作业前，必须先加载 `p-hpc-workflow` skill（含 VASP 监控单实例、集群配额、工作流与环境避坑）。
 
