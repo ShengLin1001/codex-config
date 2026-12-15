@@ -693,33 +693,103 @@ def find_pandoc_binary() -> str:
     return ""
 
 
-def normalize_latex_for_pandoc(latex_expr: str) -> str:
+def _extract_braced(s: str, idx: int) -> tuple[str, int] | None:
+    """Extract balanced {...} group starting at idx, returning (inner, next_idx)."""
+    n = len(s)
+    while idx < n and s[idx].isspace():
+        idx += 1
+    if idx >= n or s[idx] != "{":
+        return None
+    depth = 0
+    start = idx + 1
+    pos = idx
+    while pos < n:
+        if s[pos] == "{" and (pos == 0 or s[pos - 1] != "\\"):
+            depth += 1
+        elif s[pos] == "}" and (pos == 0 or s[pos - 1] != "\\"):
+            depth -= 1
+            if depth == 0:
+                return s[start:pos], pos + 1
+        pos += 1
+    return None
+
+
+def _needs_num_parens(expr: str) -> bool:
+    """Return True if numerator has top-level binary +, -, or / that needs parentheses before '/'."""
+    depth = 0
+    for idx, ch in enumerate(expr):
+        if ch in "{([":
+            depth += 1
+        elif ch in "})]":
+            depth = max(0, depth - 1)
+        elif depth == 0 and (ch == "/" or (ch in "+-\u2212" and idx > 0)):
+            return True
+    return False
+
+
+def _is_simple_denom(expr: str) -> bool:
+    """Return True if denominator is a single atomic token that needs no parentheses after '/'."""
+    s = expr.strip()
+    return bool(re.match(r"^(?:\d+(?:\.\d+)?|[A-Za-z](?:_[A-Za-z0-9\{\}\\,]+)?|\\[A-Za-z]+)$", s))
+
+
+def flatten_inline_fractions(latex_expr: str) -> str:
+    """Convert inline stacked \\frac{num}{den} into linear slash num/den so exact line spacing never clips."""
+    re_frac = re.compile(r"\\(?:d|t)?frac(?![A-Za-z])")
+    s = latex_expr
+    while True:
+        m = re_frac.search(s)
+        if not m:
+            break
+        num_res = _extract_braced(s, m.end())
+        if num_res is None:
+            break
+        num_raw, pos1 = num_res
+        den_res = _extract_braced(s, pos1)
+        if den_res is None:
+            break
+        den_raw, pos2 = den_res
+        num = flatten_inline_fractions(num_raw.strip())
+        den = flatten_inline_fractions(den_raw.strip())
+        num_out = f"({num})" if _needs_num_parens(num) else num
+        den_out = den if _is_simple_denom(den) else f"({den})"
+        prefix = s[: m.start()]
+        # Avoid fusing a preceding TeX command like \Delta\frac{a}{b} into \Deltaa/b
+        sep = " " if re.search(r"\\[A-Za-z]+$", prefix) and num_out and num_out[0].isalpha() else ""
+        s = prefix + sep + f"{num_out}/{den_out}" + s[pos2:]
+    return s
+
+
+def normalize_latex_for_pandoc(latex_expr: str, is_display: bool = False) -> str:
     """Normalize LaTeX macros for Pandoc consistency, upright physics subscripts, and MathType MTEF."""
-    s = latex_expr.strip()
+    s = re.sub(r"\s+", " ", latex_expr.strip())
     # 1. Enforce upright descriptive subscripts (E_F -> E_{\mathrm{F}}, C_s -> C_{\mathrm{s}})
     for pat, repl in LIST_UPRIGHT_SUBSCRIPT_FIXES:
         s = pat.sub(repl, s)
-    # 2. Replace text-mode \AA with UTF-8 Å so every Pandoc version (2.x/3.x) renders it cleanly
+    # 2. Inline math avoids tall stacked \frac{}{} which clips under fixed exact line spacing
+    if not is_display:
+        s = flatten_inline_fractions(s)
+    # 3. Replace text-mode \AA with UTF-8 Å so every Pandoc version (2.x/3.x) renders it cleanly
     s = re.sub(r"\\AA(?![A-Za-z])", "\u00c5", s)
-    # 3. Replace Unicode en-dash (U+2013) inside math with ASCII hyphen so MathType MTEF never emits '?'
+    # 4. Replace Unicode en-dash (U+2013) inside math with ASCII hyphen so MathType MTEF never emits '?'
     s = s.replace("\u2013", "-")
     return s
 
 
-def batch_convert_latex_to_omml(lformula: list[str]) -> dict[str, etree._Element]:
-    """Convert all unique LaTeX formulas into Word OMML <m:oMath> in a single Pandoc call.
+def batch_convert_latex_to_omml(lformula: list[tuple[str, bool]]) -> dict[tuple[str, bool], etree._Element]:
+    """Convert all unique (latex_expr, is_display) formulas into Word OMML <m:oMath> in one Pandoc call.
 
     Args:
-        lformula: List of raw LaTeX expressions (without outer $ delimiters).
+        lformula: List of (raw LaTeX without outer $, is_display) tuples.
 
     Returns:
-        Mapping from raw LaTeX string to raw lxml <m:oMath> element.
+        Mapping from (raw LaTeX string, is_display) to raw lxml <m:oMath> element.
     """
-    lunique: list[str] = []
-    set_seen: set[str] = set()
-    for expr in lformula:
-        key = expr.strip()
-        if key and key not in set_seen:
+    lunique: list[tuple[str, bool]] = []
+    set_seen: set[tuple[str, bool]] = set()
+    for expr, is_disp in lformula:
+        key = (expr.strip(), bool(is_disp))
+        if key[0] and key not in set_seen:
             set_seen.add(key)
             lunique.append(key)
 
@@ -727,7 +797,10 @@ def batch_convert_latex_to_omml(lformula: list[str]) -> dict[str, etree._Element
         return {}
 
     pandoc_bin = find_pandoc_binary()
-    lmd_lines = [f"EQ{idx:05d} ${normalize_latex_for_pandoc(expr)}$" for idx, expr in enumerate(lunique)]
+    lmd_lines = [
+        f"EQ{idx:05d} ${normalize_latex_for_pandoc(expr, is_display=is_disp)}$"
+        for idx, (expr, is_disp) in enumerate(lunique)
+    ]
     md_payload = "\n\n".join(lmd_lines)
 
     with tempfile.TemporaryDirectory(prefix="p_md2word_") as tmp_dir:
@@ -745,7 +818,7 @@ def batch_convert_latex_to_omml(lformula: list[str]) -> dict[str, etree._Element
         with zipfile.ZipFile(path_tmp_docx, "r") as zf:
             root = etree.fromstring(zf.read("word/document.xml"))
 
-    dict_omml: dict[str, etree._Element] = {}
+    dict_omml: dict[tuple[str, bool], etree._Element] = {}
     for p_el in root.findall(f".//{{{WORD_NS}}}body/{{{WORD_NS}}}p"):
         txt = "".join(t.text or "" for t in p_el.findall(f".//{{{WORD_NS}}}t")).strip()
         m_id = re.match(r"^EQ(\d{5})$", txt)
@@ -756,7 +829,7 @@ def batch_convert_latex_to_omml(lformula: list[str]) -> dict[str, etree._Element
         if om_el is not None:
             dict_omml[lunique[idx]] = om_el
 
-    lmissing = [expr for expr in lunique if expr not in dict_omml]
+    lmissing = [key for key in lunique if key not in dict_omml]
     if lmissing:
         fail(f"Pandoc failed to produce OMML for {len(lmissing)} formula(s): {lmissing[:5]}")
     return dict_omml
@@ -856,32 +929,38 @@ def style_omml_element(
 def append_math_to_paragraph(
     para,
     latex_expr: str,
-    dict_omml: dict[str, etree._Element],
+    dict_omml: dict[tuple[str, bool], etree._Element],
     color: RGBColor = RGB_BLACK,
     underline: bool = False,
 ) -> None:
     """Append a Pandoc-converted, styled Word OMML <m:oMath> inline to a paragraph."""
-    key = latex_expr.strip()
+    key = (latex_expr.strip(), False)
     if key not in dict_omml:
-        fail(f"Formula missing from batch OMML cache: ${key}$")
-    om = style_omml_element(dict_omml[key], latex_expr=key, color=color, underline=underline)
+        fail(f"Formula missing from batch OMML cache: ${key[0]}$")
+    om = style_omml_element(dict_omml[key], latex_expr=key[0], color=color, underline=underline)
     para._p.append(om)
 
 
 def append_display_equation(
     doc: Document,
     latex_expr: str,
-    dict_omml: dict[str, etree._Element],
+    dict_omml: dict[tuple[str, bool], etree._Element],
     color: RGBColor = RGB_BLACK,
 ) -> None:
-    """Append a centered display equation (<m:oMathPara><m:oMath>...</m:oMath></m:oMathPara>)."""
-    key = latex_expr.strip()
+    """Append a centered display equation (<m:oMathPara>) with SINGLE line spacing so tall stacks never clip."""
+    key = (latex_expr.strip(), True)
     if key not in dict_omml:
-        fail(f"Display formula missing from batch OMML cache: $${key}$$")
+        fail(f"Display formula missing from batch OMML cache: $${key[0]}$$")
     para = doc.add_paragraph()
-    configure_paragraph(para, align=WD_ALIGN_PARAGRAPH.CENTER, fixed_line_pt=None, space_before_pt=3.0, space_after_pt=3.0)
+    configure_paragraph(
+        para,
+        align=WD_ALIGN_PARAGRAPH.CENTER,
+        fixed_line_pt=None,  # CRITICAL: standalone display equations use single/auto spacing to avoid clipping
+        space_before_pt=6.0,
+        space_after_pt=6.0,
+    )
     om_para = etree.Element(f"{{{MATH_NS}}}oMathPara")
-    om = style_omml_element(dict_omml[key], latex_expr=key, color=color, underline=False)
+    om = style_omml_element(dict_omml[key], latex_expr=key[0], color=color, underline=False)
     om_para.append(om)
     para._p.append(om_para)
 
@@ -894,7 +973,7 @@ def append_display_equation(
 def append_rich_text(
     para,
     text: str,
-    dict_omml: dict[str, etree._Element],
+    dict_omml: dict[tuple[str, bool], etree._Element],
     base_color: RGBColor = RGB_BLACK,
     base_bold: bool = False,
     base_italic: bool = False,
@@ -1157,22 +1236,24 @@ def parse_markdown_rl(path_md: Path) -> dict[str, Any]:
     }
 
 
-def collect_all_formulas(dict_parsed: dict[str, Any], skip_cover: bool, set_include: set[str] | None) -> list[str]:
-    """Collect every inline $...$ and display $$...$$ formula that will be rendered via Pandoc OMML."""
-    lformula: list[str] = []
+def collect_all_formulas(
+    dict_parsed: dict[str, Any], skip_cover: bool, set_include: set[str] | None
+) -> list[tuple[str, bool]]:
+    """Collect every inline ($...$, is_display=False) and display ($$...$$, is_display=True) formula."""
+    lformula: list[tuple[str, bool]] = []
 
     def _scan_text(txt: str | None) -> None:
         if not txt:
             return
         m_disp = RE_DISPLAY_MATH.match(txt.strip())
         if m_disp:
-            lformula.append(m_disp.group(1))
+            lformula.append((m_disp.group(1), True))
             return
         for m in RE_INLINE_MATH.finditer(txt):
             expr = m.group(1)
             if not is_plain_body_math(expr):
                 math_part, _ = split_trailing_angstrom(expr)
-                lformula.append(math_part)
+                lformula.append((math_part, False))
 
     if not skip_cover:
         for blk in dict_parsed["cover"]:
@@ -1224,7 +1305,7 @@ def add_inline_figure(doc: Document, path_img: Path) -> None:
 def add_reviewer_quote_paragraphs(
     doc: Document,
     quote_html: str,
-    dict_omml: dict[str, etree._Element],
+    dict_omml: dict[tuple[str, bool], etree._Element],
     dict_ref_links: dict[str, Any],
     fixed_line_pt: float = DEFAULT_FIXED_LINE_PT,
     first_para_style: str | None = None,

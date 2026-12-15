@@ -20,7 +20,8 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 - **全篇字体与字号**：西文（`ascii` / `hAnsi` / `cs`）统一 **`Times New Roman`**，东亚字体槽（`eastAsia`）设 `宋体`；全篇统一 **`12 pt`**，两端对齐（`justify`），段前/段后 `0 pt`。
 - **样式级固定行距（硬约束）**：
   - 含 MathType / OMML 行内公式时若用倍行距，不同公式高度会导致同段行距忽宽忽窄。必须在 **`docDefaults`、`Normal`、`Heading 1`、`Heading 2`、`Heading 3` 样式层与段落层统一设定固定行距（`lineRule="exact"`，默认 `24.0 pt` / `480 twips`，对齐 AM 2026 的 `23.5–25 pt` 基线，可用 `-line_spacing_pt` 微调）**。
-  - **插图与独立公式段例外**：内联图片所在段**严禁**设 `exact` 固定行距（否则整张图会被裁成 24 pt 细条），必须显式设回单倍行距（`SINGLE / 1.0`）。
+  - **插图段与独立行间公式段例外（防裁切红线）**：内联图片所在段以及单独成行的行间公式段（`$$...$$` / `<m:oMathPara>` / 独立居中 MathType 行间公式）**严禁**设 `exact` 固定行距（否则图片或高分式/矩阵会被裁成 24 pt 细条），必须显式设回**单倍行距（`SINGLE / 1.0`）**，行间公式段辅以段前/段后 `6 pt` 留白。
+  - **行内分式禁止上下堆叠**：行内公式（`$...$`）严禁使用上下分子分母堆叠分式（如 `\frac{a}{6}` 在 MathType OLE 中高达 `31.15 pt`，必然超出 `24 pt` 固定行距被截断）；脚本自动将行内 `\frac{A}{B}` 扁平化为线性斜杠形式（`a/6`、`(a+b)/c`）。真正复杂、必须上下堆叠的分式应独立成行作为行间公式（`$$...$$`，单倍行距）排版。
 
 ### 2. 三级导航栏大纲与内容角色样式表
 
@@ -89,7 +90,7 @@ python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Lette
 
 ## 交付前自检
 
-- [ ] `check_word_rl.py` 12 项全通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`soft_br_in_justify = 0`、`styles_exact_ok = True`、`images_exact_clip = 0`、`missing_keep_next = 0`、`H1/H2/H3` 完整、`bad_hyperlinks = 0`。
+- [ ] `check_word_rl.py` 15 项全通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`inline_stacked_frac = 0`、`display_eq_exact_clip = 0`、`ole_exact_clip = 0`、`soft_br_in_justify = 0`、`styles_exact_ok = True`、`images_exact_clip = 0`、`missing_keep_next = 0`、`H1/H2/H3` 完整、`bad_hyperlinks = 0`。
 - [ ] （本机装有 `officecli` 时）`officecli validate <file.docx>` 报 0 errors。
 - [ ] 如已用 VisualTeX 转 MathType OLE：全篇 PDF 文本扫描 0 异常 `?`/黑菱形，目检确认无斜体数字（如 `b_{30°}`/`b_{90°}`）、无行距忽宽忽窄、无分式/上划线裁切。
 - [ ] Word 导航栏确认三级大纲完整可跳转：`Reviewer #N (H1) → 各条 Question (H2) → 每张 Fig./Table (H3)`；所有括号引用文献可点击打开对应 DOI。
