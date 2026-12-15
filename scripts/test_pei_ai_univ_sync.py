@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""pei_ai_univ_sync.py 的隔离自测（在临时 Home 目录验证 agy/codex/claude 同步、链接幂等与远端命令生成）。"""
+
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+
+PATH_REPO = Path(__file__).resolve().parents[1]
+PATH_SYNC = PATH_REPO / "scripts" / "pei_ai_univ_sync.py"
+
+
+def run_sync(largs):
+    return subprocess.run(
+        [sys.executable, str(PATH_SYNC)] + largs,
+        cwd=str(PATH_REPO),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+
+def check_local_isolated_sync():
+    """在临时 Home 中跑完整 -local 同步，验证 agy/codex/claude 落盘、链接复用与不破坏第三方 skill。"""
+    with tempfile.TemporaryDirectory(prefix="sync-test-") as tmp:
+        path_home = Path(tmp).resolve()
+        # 模拟已有第三方 skill（如 deja-search），验证同步不删除也不破坏
+        path_third = path_home / ".agents" / "skills" / "third-party-keep"
+        path_third.mkdir(parents=True)
+        (path_third / "SKILL.md").write_text("---\nname: third-party-keep\n---\n", encoding="utf-8")
+
+        # 模拟已有个人 settings.json，验证 install_hook 幂等合并且保留个人字段
+        path_claude_cfg = path_home / ".claude" / "settings.json"
+        path_claude_cfg.parent.mkdir(parents=True)
+        path_claude_cfg.write_text(json.dumps({"customFlag": "keep-me"}) + "\n", encoding="utf-8")
+        (path_home / ".gemini").mkdir(parents=True)
+
+        # 1. dry_run 不得写任何文件
+        p_dry = run_sync(["-local", "-home_dir", str(path_home), "-targets", "agy", "codex", "claude", "-dry_run"])
+        assert p_dry.returncode == 0, p_dry.stdout + p_dry.stderr
+        assert not (path_home / ".agents" / "skills" / "p-response-letter").exists()
+        assert not (path_home / ".claude" / "agents").exists()
+
+        # 2. 首次正式同步（含 agy + codex + claude 及 hook 自测）
+        p_run1 = run_sync(["-local", "-home_dir", str(path_home), "-targets", "agy", "codex", "claude"])
+        assert p_run1.returncode == 0, p_run1.stdout + p_run1.stderr
+
+        # 验证 agy 副本、显式开关注入、codex 镜像、claude 链接、claude hooks & agents
+        assert (path_home / ".gemini" / "config" / "hooks" / "require_skill_agy.py").is_file()
+        assert (path_home / ".gemini" / "config" / "skills" / "p-response-letter" / "SKILL.md").is_file()
+        assert (path_home / ".agents" / "skills" / "p-response-letter" / "SKILL.md").is_file()
+        assert (path_home / ".agents" / "skills" / "third-party-keep" / "SKILL.md").is_file()
+
+        path_cl_resp = path_home / ".claude" / "skills" / "p-response-letter"
+        assert path_cl_resp.exists()
+        assert path_cl_resp.resolve() == (path_home / ".agents" / "skills" / "p-response-letter").resolve()
+        assert (path_home / ".claude" / "agents" / "p-reviewer.md").is_file()
+        assert (path_home / ".claude" / "agents" / "p-advisor-gaoyang.md").is_file()
+
+        dict_cfg = json.loads(path_claude_cfg.read_text(encoding="utf-8"))
+        assert dict_cfg.get("customFlag") == "keep-me", dict_cfg
+        assert "PreToolUse" in dict_cfg.get("hooks", {}), dict_cfg
+
+        # 3. 第二次幂等重跑：应复用全部链接（新建链接 0）
+        p_run2 = run_sync(["-local", "-home_dir", str(path_home), "-targets", "codex", "claude", "-skip_test"])
+        assert p_run2.returncode == 0, p_run2.stdout + p_run2.stderr
+        assert "新建链接 0" in p_run2.stdout, p_run2.stdout
+
+    print("✅ pei_ai_univ_sync 本地隔离同步、链接幂等与设置保留断言通过")
+
+
+def check_macmini_autodetect_skips_claude():
+    """模拟 macmini（有 ~/.gemini、~/.agents 与仅含 CLAUDE.md 的 ~/.claude），确认不误装 claude hooks/agents。"""
+    with tempfile.TemporaryDirectory(prefix="sync-mac-test-") as tmp:
+        path_home = Path(tmp).resolve()
+        (path_home / ".gemini").mkdir()
+        (path_home / ".agents").mkdir()
+        (path_home / ".claude").mkdir()
+        (path_home / ".claude" / "CLAUDE.md").write_text("# mock\n", encoding="utf-8")
+
+        # 仅在未安装 claude CLI 的环境或验证逻辑本身：直接抽取 check_targets 并模拟 which 返回 None
+        src = PATH_SYNC.read_text(encoding="utf-8")
+        start = src.index("def check_targets(")
+        end = src.index("\n\ndef check_repo_layout(", start)
+
+        class _FakeShutil:
+            @staticmethod
+            def which(_name):
+                return None
+
+        ns = {"LALL_TARGET": ["agy", "codex", "claude"], "shutil": _FakeShutil, "fail": lambda m: (_ for _ in ()).throw(RuntimeError(m))}
+        exec(src[start:end], ns)
+        ldetected = ns["check_targets"]([], path_home)
+        assert ldetected == ["agy", "codex"], ldetected
+
+        # 有 ~/.claude/hooks 时才自动包含 claude
+        (path_home / ".claude" / "hooks").mkdir()
+        ldetected2 = ns["check_targets"]([], path_home)
+        assert ldetected2 == ["agy", "codex", "claude"], ldetected2
+
+    print("✅ check_targets 自动探测（区分 macmini 与完整 Claude 环境）断言通过")
+
+
+def check_remote_cmd_builder():
+    """验证远端命令构造：含 UTF-8 环境变量、zcm6 代理、脏库中断与参数透传。"""
+    src = PATH_SYNC.read_text(encoding="utf-8")
+    start = src.index("def generate_remote_cmd(")
+    end = src.index("\n\ndef run_remote_host(", start)
+    ns = {}
+    exec(src[start:end], ns)
+    fn = ns["generate_remote_cmd"]
+
+    cmd_zcm6 = fn(
+        {"repo": "~/mysoft/pei/codex-config", "proxy_env": "export HTTPS_PROXY=http://127.0.0.1:37897", "python": "~/mysoft/env/pyenv/codex/bin/python"},
+        ltarget=[],
+        skip_git=False,
+        skip_test=False,
+        dry_run=False,
+    )
+    assert "PYTHONUTF8=1" in cmd_zcm6
+    assert "HTTPS_PROXY=http://127.0.0.1:37897" in cmd_zcm6
+    assert "REMOTE_REPO_DIRTY" in cmd_zcm6
+    assert "git pull --ff-only origin main" in cmd_zcm6
+    assert "~/mysoft/env/pyenv/codex/bin/python scripts/pei_ai_univ_sync.py -local" in cmd_zcm6
+
+    cmd_mac_dry = fn(
+        {"repo": "~/workspaces/core/codex-config", "proxy_env": "", "python": "python3"},
+        ltarget=["agy", "codex"],
+        skip_git=False,
+        skip_test=True,
+        dry_run=True,
+    )
+    assert "git fetch origin" in cmd_mac_dry and "git pull" not in cmd_mac_dry
+    assert "-targets agy codex -skip_test -dry_run" in cmd_mac_dry
+    print("✅ generate_remote_cmd 断言通过")
+
+
+if __name__ == "__main__":
+    check_local_isolated_sync()
+    check_macmini_autodetect_skips_claude()
+    check_remote_cmd_builder()
+    print("🎉 pei_ai_univ_sync 全部自测通过")

@@ -80,7 +80,9 @@ def copy_lf(path_src, path_dst, dry_run=False):
         return
     path_dst.parent.mkdir(parents=True, exist_ok=True)
     text = path_src.read_text(encoding="utf-8").replace("\r\n", "\n")
-    path_dst.write_text(text, encoding="utf-8", newline="\n")
+    # 用 open(..., newline="\n") 兼容 Python 3.9（Path.write_text 的 newline 参数 3.10+ 才支持）
+    with path_dst.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
     print(f"✅ 同步 {path_dst}")
 
 
@@ -133,9 +135,14 @@ def copy_skill(path_skill, path_skill_dst, explicit, dry_run=False):
 
 
 def get_rule_files(path_agy):
-    """收集跨平台通用 rules 与当前平台专属 rules（windows/ 或 zcm6/）。"""
+    """收集跨平台通用 rules 与当前平台专属 rules（windows/、mac/ 或 zcm6/）。"""
     path_rules = path_agy / "rules"
-    platform_dir = "windows" if sys.platform.startswith("win") else "zcm6"
+    if sys.platform.startswith("win"):
+        platform_dir = "windows"
+    elif sys.platform == "darwin" and (path_rules / "mac").is_dir():
+        platform_dir = "mac"
+    else:
+        platform_dir = "zcm6"
     lrule = sorted(path_rules.glob("*.md"))
     if (path_rules / platform_dir).is_dir():
         lrule += sorted((path_rules / platform_dir).glob("*.md"))
