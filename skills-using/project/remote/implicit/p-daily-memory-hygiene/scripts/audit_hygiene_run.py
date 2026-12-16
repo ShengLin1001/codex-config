@@ -2,7 +2,9 @@
 """Read-only auditor for Windows Antigravity daily-memory-hygiene scheduled runs.
 
 Functions:
+    parse_sidecar_events: Extract scheduled and Run Now trigger records from sidecar_data/events/*.json.
     parse_sidecar_runs: Extract scheduled trigger timestamps and conversation IDs from sidecar.log.
+    load_sidecar_runs: Merge events/*.json (primary) and sidecar.log (fallback) into deduplicated trigger history.
     resolve_target_run: Select target conversation ID by -conv_id, -date (UTC+8), or latest trigger.
     calc_step_usd: Compute equivalent USD cost for one sanitized step using agy-quota-hub pricing.json.
     summarize_transcript: Split transcript.jsonl by USER_INPUT phases and tally models, tokens, USD, errors, and edits.
@@ -52,6 +54,45 @@ def load_external_helpers() -> tuple:
     return sync_usage, srs
 
 
+def parse_sidecar_events(path_events_dir: Path) -> list[dict]:
+    """Parse sidecar_data/events/*.json (covers both scheduled ticks and Run Now; immune to sidecar.log rotation)."""
+    if not path_events_dir.is_dir():
+        return []
+    lrun: list[dict] = []
+    for path_ev in sorted(path_events_dir.glob("*.json")):
+        try:
+            dict_ev = json.loads(path_ev.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        dict_nc = ((dict_ev.get("payload") or {}).get("newConversation")) or {}
+        cid = str(dict_nc.get("conversationId") or "").strip()
+        if len(cid) != 36:
+            continue
+        raw_ms = dict_ev.get("timestampMs")
+        ts_epoch = 0.0
+        ts_utc = ""
+        date_cst = ""
+        if raw_ms is not None and str(raw_ms).strip():
+            try:
+                ts_epoch = int(str(raw_ms).strip()) / 1000.0
+                dt_utc = datetime.fromtimestamp(ts_epoch, timezone.utc)
+                ts_utc = dt_utc.strftime("%Y-%m-%d %H:%M:%S")
+                date_cst = dt_utc.astimezone(TZ_CST).strftime("%Y-%m-%d")
+            except (ValueError, OSError):
+                pass
+        lrun.append(
+            {
+                "conv_id": cid,
+                "trigger_utc": ts_utc,
+                "date_cst": date_cst,
+                "trigger_ts": ts_epoch,
+                "source": "events",
+            }
+        )
+    lrun.sort(key=lambda r: r["trigger_ts"])
+    return lrun
+
+
 def parse_sidecar_runs(path_log: Path) -> list[dict]:
     """Parse sidecar.log into chronological trigger records with UTC/CST timestamps and conversationId."""
     if not path_log.exists():
@@ -81,30 +122,43 @@ def parse_sidecar_runs(path_log: Path) -> list[dict]:
                     "trigger_utc": ts_utc,
                     "date_cst": date_cst,
                     "trigger_ts": ts_epoch,
+                    "source": "log",
                 }
             )
             cur_utc = None
     return lrun
 
 
+def load_sidecar_runs(path_events_dir: Path, path_log: Path) -> list[dict]:
+    """Combine events/*.json (primary) and sidecar.log (fallback), deduplicating by conversationId."""
+    dict_by_cid: dict[str, dict] = {}
+    for dict_r in parse_sidecar_runs(path_log):
+        dict_by_cid[dict_r["conv_id"]] = dict_r
+    for dict_r in parse_sidecar_events(path_events_dir):
+        dict_by_cid[dict_r["conv_id"]] = dict_r
+    lmerged = list(dict_by_cid.values())
+    lmerged.sort(key=lambda r: (r["trigger_ts"], r["conv_id"]))
+    return lmerged
+
+
 def resolve_target_run(lrun: list[dict], conv_id: str | None, date_cst: str | None) -> tuple[str, dict | None]:
-    """Resolve target conversation ID from CLI override or sidecar.log history."""
+    """Resolve target conversation ID from CLI override or sidecar events/log history."""
     if conv_id:
         prefix = conv_id.strip().lower()
         for dict_r in reversed(lrun):
             if dict_r["conv_id"].lower().startswith(prefix):
                 return dict_r["conv_id"], dict_r
-        # Allow passing a full UUID that is not in sidecar.log (e.g., manual test run).
+        # Allow passing a full UUID that is not in events/sidecar.log (e.g., manual test run).
         if len(prefix) == 36:
             return prefix, None
-        fail(f"在 sidecar.log 中未匹配到前缀为 {conv_id} 的会话，请传完整 36 位 UUID")
+        fail(f"在 events/ 与 sidecar.log 中未匹配到前缀为 {conv_id} 的会话，请传完整 36 位 UUID")
     if date_cst:
         lmatch = [r for r in lrun if r["date_cst"] == date_cst.strip()]
         if not lmatch:
-            fail(f"sidecar.log 中未找到北京时间 {date_cst} 的触发记录")
+            fail(f"events/ 与 sidecar.log 中未找到北京时间 {date_cst} 的触发记录")
         return lmatch[-1]["conv_id"], lmatch[-1]
     if not lrun:
-        fail("sidecar.log 中没有可用触发记录，请使用 -conv_id 指定会话")
+        fail("events/ 与 sidecar.log 中没有可用触发记录，请使用 -conv_id 指定会话")
     return lrun[-1]["conv_id"], lrun[-1]
 
 
@@ -307,6 +361,7 @@ def audit_touched_artifacts(lpath_edited: list[str], path_notes: Path, path_side
 
 def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> int:
     ### check
+    path_events = PATH_SIDECAR_DATA / "events"
     path_log = PATH_SIDECAR_DATA / "logs" / "sidecar.log"
     path_db = PATH_AGY_ROOT / "conversation_summaries.db"
     path_brain = PATH_AGY_ROOT / "brain"
@@ -319,7 +374,7 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
     ### prepare
     sync_usage, srs = load_external_helpers()
     dict_pricing = json.loads(path_pricing.read_text(encoding="utf-8"))
-    lrun = parse_sidecar_runs(path_log)
+    lrun = load_sidecar_runs(path_events, path_log)
     target_cid, dict_run = resolve_target_run(lrun, conv_id, date_cst)
     dict_main = summarize_transcript(path_brain, target_cid, dict_pricing, sync_usage.extract_sanitized_step)
     trigger_ts = dict_run["trigger_ts"] if dict_run else 0.0
@@ -338,7 +393,7 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
 
     first_phase_usd = dict_main["lphase"][0]["usd"] if dict_main["lphase"] else 0.0
     sub_total_usd = sum(s["total_usd"] for s in lsub_sum)
-    print("\n--- 1. 主会话分阶段（首轮 20:00 自动巡检 vs 后续人工确认轮） ---")
+    print("\n--- 1. 主会话分阶段（首轮 08:00 定时 / Run Now 巡检 vs 后续人工确认轮） ---")
     for dict_p in dict_main["lphase"]:
         print(
             f"  Phase {dict_p['phase']} ({dict_p['t_start']} .. {dict_p['t_end']}): "
@@ -425,9 +480,25 @@ def run_self_test() -> int:
         )
         lrun = parse_sidecar_runs(path_log)
         assert len(lrun) == 2 and lrun[1]["date_cst"] == "2026-12-08", lrun
-        cid_latest, _ = resolve_target_run(lrun, None, None)
-        assert cid_latest == "22222222-2222-2222-2222-222222222222"
-        cid_by_date, _ = resolve_target_run(lrun, None, "2026-12-07")
+        path_events_tmp = path_tmp / "events"
+        path_events_tmp.mkdir(parents=True, exist_ok=True)
+        # Verify events/*.json merges with sidecar.log and captures newer Run Now runs missing from sidecar.log.
+        ts_ms_ev = int(datetime(2026, 12, 9, 0, 5, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        (path_events_tmp / "20261209_080500_33333333.json").write_text(
+            json.dumps(
+                {
+                    "timestampMs": str(ts_ms_ev),
+                    "error": "",
+                    "payload": {"newConversation": {"conversationId": "33333333-3333-3333-3333-333333333333"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        lmerged = load_sidecar_runs(path_events_tmp, path_log)
+        assert len(lmerged) == 3 and lmerged[-1]["date_cst"] == "2026-12-09" and lmerged[-1]["source"] == "events", lmerged
+        cid_latest, _ = resolve_target_run(lmerged, None, None)
+        assert cid_latest == "33333333-3333-3333-3333-333333333333"
+        cid_by_date, _ = resolve_target_run(lmerged, None, "2026-12-07")
         assert cid_by_date == "11111111-1111-1111-1111-111111111111"
 
         dict_pricing = {
