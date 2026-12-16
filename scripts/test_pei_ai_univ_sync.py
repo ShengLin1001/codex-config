@@ -66,10 +66,14 @@ def check_local_isolated_sync():
         assert dict_cfg.get("customFlag") == "keep-me", dict_cfg
         assert "PreToolUse" in dict_cfg.get("hooks", {}), dict_cfg
 
-        # 3. 第二次幂等重跑：应复用全部链接（新建链接 0）
+        # 3. 第二次幂等重跑：应复用全部链接（新建链接 0），并检测 ~/.codex/skills 同名历史副本告警
+        path_legacy_dup = path_home / ".codex" / "skills" / "p-response-letter"
+        path_legacy_dup.mkdir(parents=True)
+        (path_legacy_dup / "SKILL.md").write_text("# legacy\n", encoding="utf-8")
         p_run2 = run_sync(["-local", "-home_dir", str(path_home), "-targets", "codex", "claude", "-skip_test"])
         assert p_run2.returncode == 0, p_run2.stdout + p_run2.stderr
         assert "新建链接 0" in p_run2.stdout, p_run2.stdout
+        assert "同名历史副本" in p_run2.stdout and "p-response-letter" in p_run2.stdout, p_run2.stdout
 
     print("✅ pei_ai_univ_sync 本地隔离同步、链接幂等与设置保留断言通过")
 

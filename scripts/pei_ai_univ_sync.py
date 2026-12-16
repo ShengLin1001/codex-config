@@ -231,6 +231,20 @@ def sync_codex(path_repo_root, path_home, lskill, dry_run=False):
     prefix = "[dry_run] 计划同步" if dry_run else "✅ 已同步"
     print(f"{prefix} {len(lskill)} 个 root skill → {path_agents_skills}")
 
+    # 新版 Codex 统一读 ~/.agents/skills；若旧目录 ~/.codex/skills 存在同名手工副本则告警防静默漂移
+    path_legacy_codex = path_home / ".codex" / "skills"
+    if path_legacy_codex.is_dir():
+        lshadow = [
+            path_skill.name
+            for path_skill in lskill
+            if (path_legacy_codex / path_skill.name).exists()
+        ]
+        if lshadow:
+            warn(
+                f"检测到 {path_legacy_codex} 存在同名历史副本（不会随本脚本更新，可能遮蔽 ~/.agents/skills）："
+                + ", ".join(lshadow)
+            )
+
 
 def link_claude_skill(path_skill, path_agents_skills, path_claude_skills, dry_run=False):
     """确保 ~/.claude/skills/<name> 指向 ~/.agents/skills/<name>（Windows 用 Junction，POSIX 用相对软链）。"""
