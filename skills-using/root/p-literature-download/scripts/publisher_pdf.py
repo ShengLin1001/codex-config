@@ -92,6 +92,10 @@ LHOST_PDF_RULES = (
     # Atypon crawler endpoint serves the file.
     (r"^(https://[^/]*annualreviews\.org/content/journals/10\.[^?]+?)(?:\?.*)?$",
      r"\1?crawler=true&mimetype=application/pdf"),
+    # Preprint hosts (used only when -include_arxiv is explicitly enabled).
+    (r"^(https://arxiv\.org)/abs/([^?#]+?)(?:\?.*)?$", r"\1/pdf/\2.pdf"),
+    (r"^(https://www\.(?:bio|med)rxiv\.org/content/10\.[^?#]+?)(?:\.full(?:\.pdf)?)?(?:\?.*)?$",
+     r"\1.full.pdf"),
 )
 
 
@@ -167,8 +171,12 @@ def check_article_url(url: str, doi: str, page_url: str) -> bool:
         page_url: URL of the article page the candidate was found on.
     """
     low = (url or "").lower()
-    if doi and doi.split("/", 1)[-1].lower() in low:
-        return True
+    if doi:
+        suffix = doi.split("/", 1)[-1].lower()
+        if suffix in low:
+            return True
+        if suffix.startswith("arxiv.") and suffix[6:] in low:
+            return True
     match = re.search(r"/pii/([A-Z0-9]+)", page_url or "", re.I)
     return bool(match and match.group(1).lower() in low)
 

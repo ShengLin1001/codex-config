@@ -96,6 +96,12 @@ def doi_in_text(text: str, doi: str) -> bool:
     for found in _DOI_RE.findall(text or ""):
         if found.rstrip(".,;)").lower() == doi.lower():
             return True
+    # arXiv PDFs print "arXiv:YYMM.NNNNN[vN]" rather than the DataCite 10.48550 DOI.
+    match = re.match(r"^10\.48550/arxiv\.(.+)$", (doi or "").strip(), re.I)
+    if match:
+        arxiv_id = re.escape(match.group(1))
+        if re.search(rf"arxiv:\s*{arxiv_id}(?:v\d+)?\b", text or "", re.I):
+            return True
     return False
 
 
@@ -189,6 +195,8 @@ def selftest():
         small.write_bytes(b"%PDF-1.7" + b"0" * 100 + b"%%EOF")
         r = verify_pdf(small, fetch_metadata=False)
         assert not r["passed"]
+        assert doi_in_text("Preprint arXiv:2305.10403v2 [cs.CL]", "10.48550/arXiv.2305.10403")
+        assert not doi_in_text("Preprint arXiv:2401.99999v1", "10.48550/arXiv.2305.10403")
     print("✅ verify_pdf selftest ok")
 
 

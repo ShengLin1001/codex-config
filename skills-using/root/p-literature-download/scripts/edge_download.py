@@ -1168,10 +1168,11 @@ def goto_article(page, doi):
         page.goto(entry, wait_until="domcontentloaded", timeout=90000)
 
 
-def get_output_name(doi):
+def get_output_name(doi, include_arxiv=False):
     """Resolve naming metadata and the official publisher entry URL."""
     dict_metadata = fetch_doi_metadata(doi)
-    reason = check_journal_metadata(dict_metadata)
+    reason = check_journal_metadata(
+        dict_metadata, include_arxiv=include_arxiv, doi=doi)
     if reason:
         return None, reason, "", ""
     ltitle = (dict_metadata or {}).get("title") or [""]
@@ -1185,7 +1186,9 @@ def get_output_name(doi):
         publisher_url = "https://doi.org/" + doi
     publisher_url = get_article_entry_url(publisher_url)
     name = generate_pdf_filename(
-        dict_metadata, doi=doi, path_cache=DATA_DIR / "journal_abbreviations.json")
+        dict_metadata, doi=doi,
+        path_cache=DATA_DIR / "journal_abbreviations.json",
+        include_arxiv=include_arxiv)
     return (name, None, ltitle[0],
             publisher_url)
 
@@ -1280,6 +1283,7 @@ DEFAULTS = {
     "timeout": 300,
     "no_auto_click": False,
     "no_webvpn": False,
+    "include_arxiv": False,
 }
 
 PRESETS = {
@@ -1329,7 +1333,8 @@ def download_doi(args, doi, out_dir, label):
     # Name before browsing: an unsupported record must be reported and skipped,
     # not downloaded and then discarded.
     try:
-        name, reason, title, publisher_url = get_output_name(doi)
+        name, reason, title, publisher_url = get_output_name(
+            doi, include_arxiv=bool(getattr(args, "include_arxiv", False)))
     except OSError as exc:
         # The journal lookup could not be reached. Naming it some other way
         # would give this DOI a second filename, so report and retry later.
@@ -1424,7 +1429,17 @@ def selftest():
     assert get_publisher_pdf_url(
         "https://journals.aps.org/prb/abstract/10.1103/PhysRevB.88.064104"
     ) == "https://journals.aps.org/prb/pdf/10.1103/PhysRevB.88.064104"
+    assert get_publisher_pdf_url(
+        "https://arxiv.org/abs/2305.10403"
+    ) == "https://arxiv.org/pdf/2305.10403.pdf"
+    assert get_publisher_pdf_url(
+        "https://www.biorxiv.org/content/10.1101/2024.01.01.123456v1"
+    ) == "https://www.biorxiv.org/content/10.1101/2024.01.01.123456v1.full.pdf"
     assert get_publisher_pdf_url("https://example.org/article") is None
+    assert check_article_url(
+        "https://arxiv.org/pdf/2305.10403.pdf",
+        "10.48550/arXiv.2305.10403",
+        "https://arxiv.org/abs/2305.10403")
 
     # candidate filtering: supplements and cited papers must never win
     assert check_supplement_url("https://pubs.acs.org/doi/suppl/10.1/x_si_001.pdf")
@@ -1441,8 +1456,13 @@ def selftest():
          WEBVPN_HOME + "https/token-a/article.pdf"],
         "", webvpn_page) == [WEBVPN_HOME + "https/token-a/article.pdf"]
 
-    # DOI parsing and naming
+    # DOI parsing and naming (including arXiv ID/URL normalization)
     assert normalize_doi("https://doi.org/10.1038/nature12373") == "10.1038/nature12373"
+    assert normalize_doi("arXiv:2305.10403v2") == "10.48550/arXiv.2305.10403"
+    assert normalize_doi("https://arxiv.org/abs/2305.10403") == "10.48550/arXiv.2305.10403"
+    assert normalize_doi("https://arxiv.org/pdf/2305.10403v1.pdf") == "10.48550/arXiv.2305.10403"
+    assert normalize_doi("2305.10403") == "10.48550/arXiv.2305.10403"
+    assert normalize_doi("arXiv:cond-mat/0501234") == "10.48550/arXiv.cond-mat/0501234"
     dict_metadata = {
         "type": "journal-article",
         "title": ["Synthesis of bulk hexagonal diamond"],
@@ -1456,8 +1476,17 @@ def selftest():
         "2013-NATURE-Synthesis-o-jacs.4c17739.pdf"
     assert generate_pdf_filename(dict_metadata, doi="10.31083/j.jin2206152/pdf") == \
         "2013-NATURE-Synthesis-o-j.jin2206152_pdf.pdf"
-    # Preprints and journals outside the curated index are named, not refused.
-    assert check_journal_metadata({**dict_metadata, "type": "posted-content"}) is None
+    # Preprints are excluded by default and allowed only when include_arxiv=True.
+    dict_preprint = {**dict_metadata, "type": "posted-content", "container-title": [], "publisher": "bioRxiv"}
+    assert check_journal_metadata(dict_preprint) == "preprint excluded (use -include_arxiv)"
+    assert check_journal_metadata(dict_preprint, include_arxiv=True) is None
+    dict_arxiv = {**dict_metadata, "type": "article", "container-title": [],
+                  "publisher": "arXiv", "DOI": "10.48550/arXiv.2305.10403"}
+    assert check_journal_metadata(dict_arxiv) == "preprint excluded (use -include_arxiv)"
+    assert check_journal_metadata(dict_arxiv, include_arxiv=True) is None
+    assert generate_pdf_filename(
+        dict_arxiv, doi="10.48550/arXiv.2305.10403", include_arxiv=True
+    ) == "2013-ARXIV-Synthesis-o-arxiv.2305.10403.pdf"
     assert generate_pdf_filename(
         {**dict_metadata, "container-title": ["Journal of Nowhere"]}
     ) == "2013-JOURNAL-NOWHERE-Synthesis-o-nature12373.pdf"
@@ -1465,9 +1494,6 @@ def selftest():
         {**dict_metadata, "container-title": ["npj Computational Materials"],
          "short-container-title": ["npj Comput Mater"]}
     ) == "2013-NPJ-COMPUT-MATER-Synthesis-o-nature12373.pdf"
-    assert generate_pdf_filename(
-        {**dict_metadata, "type": "article", "container-title": [],
-         "publisher": "arXiv"}) == "2013-ARXIV-Synthesis-o-nature12373.pdf"
     assert check_journal_metadata({**dict_metadata, "type": "component"})
 
     # Journal labels: a cached label is reused as-is and never looked up again;
@@ -1535,7 +1561,7 @@ def selftest():
         path_dir = Path(tmp)
         (path_dir / "2025-JACS-Machine-Lea-jacs.4c17739.pdf").write_bytes(b"%PDF-")
         original_output = globals()["get_output_name"]
-        globals()["get_output_name"] = lambda doi: (
+        globals()["get_output_name"] = lambda doi, include_arxiv=False: (
             "2025-JACS-Machine-Lea-" + doi.split("/", 1)[1] + ".pdf", None, "", "")
         try:
             res = download_doi(argparse.Namespace(skip_existing=True),
@@ -1548,23 +1574,24 @@ def selftest():
     def ns(**kw):
         base = dict(preset=None, output=".", report="", retries=None,
                     human_wait=None, skip_existing=None, timeout=None,
-                    no_auto_click=None, no_webvpn=None)
+                    no_auto_click=None, no_webvpn=None, include_arxiv=None)
         return argparse.Namespace(**{**base, **kw})
 
     args = apply_preset(ns(preset="human"))
-    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click, args.no_webvpn) == (
-        2, 120, True, False, False)
+    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click,
+            args.no_webvpn, args.include_arxiv) == (2, 120, True, False, False, False)
     assert args.report.endswith("report.json")
-    args = apply_preset(ns(preset="human", no_auto_click=True, no_webvpn=True))
-    assert args.no_auto_click is True and args.no_webvpn is True and args.human_wait == 120
+    args = apply_preset(ns(preset="human", no_auto_click=True, no_webvpn=True, include_arxiv=True))
+    assert (args.no_auto_click is True and args.no_webvpn is True
+            and args.include_arxiv is True and args.human_wait == 120)
     args = apply_preset(ns(preset="agent"))
-    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click, args.no_webvpn) == (
-        0, 0, True, False, False)
+    assert (args.retries, args.human_wait, args.skip_existing, args.no_auto_click,
+            args.no_webvpn, args.include_arxiv) == (0, 0, True, False, False, False)
     args = apply_preset(ns(preset="human", retries=0, report="r.json"))
     assert args.retries == 0 and args.report == "r.json"
     args = apply_preset(ns())
-    assert (args.retries, args.timeout, args.report, args.no_auto_click, args.no_webvpn) == (
-        0, 300, "", False, False)
+    assert (args.retries, args.timeout, args.report, args.no_auto_click,
+            args.no_webvpn, args.include_arxiv) == (0, 300, "", False, False, False)
 
     # -no_auto_click must never invoke click_turnstile_human and must fail fast
     # when human_wait is 0; surface_challenge_tab deduplicates per (tab, state, host).
@@ -1658,6 +1685,10 @@ def main():
                          "for manual completion when -human_wait > 0, or fail fast when 0")
     ap.add_argument("-no_webvpn", action="store_true", default=None,
                     help="never fall back to ZJU WebVPN after direct access fails")
+    ap.add_argument("-include_arxiv", action="store_true", default=None,
+                    help="allow downloading preprint entries in the list (arXiv DOI/ID/URL, "
+                         "bioRxiv, etc.); disabled by default and never substitutes preprints "
+                         "for formal journal DOIs")
     ap.add_argument("-report", default="")
     ap.add_argument("-selftest", action="store_true")
     args = apply_preset(ap.parse_args())
@@ -1680,10 +1711,11 @@ def main():
     set_window_state(args.cdp, "minimized")
     print(f"\U0001f4e1 {args.cdp}  \u00b7  {len(ldoi)} DOIs  ->  {out_dir}")
     print(f"\U0001f4e5 \u6d4f\u89c8\u5668\u4e0b\u8f7d\u76ee\u5f55\uff1a{DOWNLOAD_DIR}")
-    if args.preset or args.no_auto_click or args.no_webvpn:
+    if args.preset or args.no_auto_click or args.no_webvpn or args.include_arxiv:
         print(f"\u2699\ufe0f  preset {args.preset or 'default'}\uff1aretries={args.retries} "
               f"human-wait={args.human_wait} timeout={args.timeout} "
-              f"no-auto-click={args.no_auto_click} no-webvpn={args.no_webvpn}")
+              f"no-auto-click={args.no_auto_click} no-webvpn={args.no_webvpn} "
+              f"include-arxiv={args.include_arxiv}")
 
     results = download_batch(args, ldoi, out_dir)
     write_report(args.report, ldoi, {r["doi"]: r for r in results})

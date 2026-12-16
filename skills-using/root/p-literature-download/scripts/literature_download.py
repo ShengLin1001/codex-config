@@ -55,6 +55,41 @@ JOURNAL_ABBREVIATIONS = {
 
 NON_ARTICLE_TITLE_PREFIXES = ("snapshot:",)
 
+PREPRINT_PUBLISHERS = (
+    "arxiv",
+    "biorxiv",
+    "medrxiv",
+    "chemrxiv",
+    "research square",
+    "preprints.org",
+    "ssrn",
+    "techrxiv",
+    "engrxiv",
+    "osf preprints",
+    "eartharxiv",
+    "psyarxiv",
+    "socarxiv",
+)
+
+PREPRINT_HOSTS = (
+    "arxiv.org",
+    "biorxiv.org",
+    "medrxiv.org",
+    "chemrxiv.org",
+    "researchsquare.com",
+    "preprints.org",
+)
+
+# arXiv identifier patterns: modern YYMM.NNNNN[vN] and legacy archive/YYMMNNN[vN].
+_ARXIV_ID_CORE = r"(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})"
+_ARXIV_PREFIX_RE = re.compile(rf"^arxiv:\s*({_ARXIV_ID_CORE})(?:v\d+)?$", re.I)
+_ARXIV_URL_RE = re.compile(
+    rf"^https?://(?:www\.)?arxiv\.org/(?:abs|pdf)/({_ARXIV_ID_CORE})(?:v\d+)?(?:\.pdf)?(?:[?#].*)?$",
+    re.I,
+)
+_ARXIV_BARE_NEW_RE = re.compile(r"^(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
+_ARXIV_DOI_VERSION_RE = re.compile(rf"^(10\.48550/arxiv\.{_ARXIV_ID_CORE})(?:v\d+)$", re.I)
+
 # Dropped when abbreviating a *full* journal name that no service abbreviates.
 JOURNAL_NAME_STOPWORDS = {"a", "an", "and", "for", "in", "of", "on", "the"}
 
@@ -62,9 +97,18 @@ NLM_EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
 
 
 def normalize_doi(raw: str) -> str:
-    """Return a DOI without URL or ``doi:`` prefixes."""
-    value = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", raw.strip(), flags=re.I)
-    return re.sub(r"^doi:\s*", "", value, flags=re.I).strip()
+    """Return a DOI without URL or ``doi:`` prefixes; normalize arXiv IDs/URLs to 10.48550/arXiv.<id>."""
+    value = (raw or "").strip()
+    for pattern in (_ARXIV_PREFIX_RE, _ARXIV_URL_RE, _ARXIV_BARE_NEW_RE):
+        match = pattern.match(value)
+        if match:
+            return "10.48550/arXiv." + match.group(1)
+    value = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", value, flags=re.I)
+    value = re.sub(r"^doi:\s*", "", value, flags=re.I).strip()
+    match_ver = _ARXIV_DOI_VERSION_RE.match(value)
+    if match_ver:
+        return "10.48550/arXiv." + match_ver.group(1).split("arxiv.", 1)[-1]
+    return value
 
 
 def parse_dois(path_file: Path) -> list[str]:
@@ -326,20 +370,52 @@ def get_publication_year(dict_metadata: dict[str, Any]) -> str:
     return year if re.fullmatch(r"\d{4}", year) else ""
 
 
+def is_preprint_metadata(
+        dict_metadata: dict[str, Any] | None,
+        doi: str = "") -> bool:
+    """Return whether a DOI or metadata record represents a preprint (e.g. arXiv, bioRxiv)."""
+    clean_doi = normalize_doi(doi or _get_first((dict_metadata or {}).get("DOI"))).lower()
+    if clean_doi.startswith("10.48550/arxiv."):
+        return True
+    if not dict_metadata:
+        return False
+    rec_type = str(dict_metadata.get("type") or "").strip().lower()
+    rec_subtype = str(dict_metadata.get("subtype") or "").strip().lower()
+    if rec_type == "posted-content" or rec_subtype == "preprint":
+        return True
+    lurl = [
+        str(dict_metadata.get("URL") or ""),
+        str(((dict_metadata.get("resource") or {}).get("primary") or {}).get("URL") or ""),
+    ]
+    for url in lurl:
+        low_url = url.lower()
+        if any(f"://{host}/" in low_url or f".{host}/" in low_url for host in PREPRINT_HOSTS):
+            return True
+    # Only treat publisher/container name as preprint when no formal journal ISSN is present.
+    if not (dict_metadata.get("ISSN") or []):
+        pub = _get_first(dict_metadata.get("publisher")).lower()
+        container = _get_first(dict_metadata.get("container-title")).lower()
+        if any(marker in pub or marker in container for marker in PREPRINT_PUBLISHERS):
+            return True
+    return False
+
+
 def check_journal_metadata(
         dict_metadata: dict[str, Any] | None,
-        dict_journal_abbreviations: dict[str, str] | None = None) -> str | None:
-    """Return why a record cannot be named, or ``None`` when it can.
+        dict_journal_abbreviations: dict[str, str] | None = None,
+        include_arxiv: bool = False,
+        doi: str = "") -> str | None:
+    """Return why a record cannot be named or is excluded, or ``None`` when allowed.
 
-    Deliberately permissive: preprints and journals outside the curated index
-    are named from their own metadata, not refused. Only records this pipeline
-    must never save (supplementary components, SnapShots) and records with no
-    usable naming fields are rejected.
+    Preprints (arXiv, bioRxiv, posted-content, etc.) are excluded by default
+    unless ``include_arxiv=True`` is explicitly passed.
     """
     if not dict_metadata:
         return "metadata unavailable"
     if dict_metadata.get("type") == "component":
         return "supplementary component"
+    if not include_arxiv and is_preprint_metadata(dict_metadata, doi=doi):
+        return "preprint excluded (use -include_arxiv)"
     title = _get_first(dict_metadata.get("title"))
     if any(title.lower().startswith(prefix) for prefix in NON_ARTICLE_TITLE_PREFIXES):
         return "excluded article type"
@@ -379,7 +455,8 @@ def generate_pdf_filename(
         title_character_count: int = 10,
         dict_journal_abbreviations: dict[str, str] | None = None,
         doi: str = "",
-        path_cache: Path | None = None) -> str:
+        path_cache: Path | None = None,
+        include_arxiv: bool = False) -> str:
     """Build ``year-journal-first-ten-title-characters-doi.pdf``.
 
     The DOI suffix is part of every name. The title prefix alone is not
@@ -401,7 +478,9 @@ def generate_pdf_filename(
     Raises:
         ValueError: Metadata is unsupported or incomplete.
     """
-    reason = check_journal_metadata(dict_metadata, dict_journal_abbreviations)
+    reason = check_journal_metadata(
+        dict_metadata, dict_journal_abbreviations,
+        include_arxiv=include_arxiv, doi=doi)
     if reason:
         raise ValueError(reason)
     title = _get_first(dict_metadata.get("title"))

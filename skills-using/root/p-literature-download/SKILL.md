@@ -17,8 +17,8 @@ description: "Use ONLY when the user explicitly asks to batch-download full-text
 
 ## 边界
 
-- 只从出版商官网取正文。不用 Elsevier API、Unpaywall、OpenAlex、CORE、DOAJ、Sci-Hub、LibGen，也不用预印本替代。
-- 不用预印本替代正式期刊版本；但 DOI 本身就指向 arXiv 等预印本时照常下载，那就是用户要的那一篇。
+- 只从出版商官网取正文。不用 Elsevier API、Unpaywall、OpenAlex、CORE、DOAJ、Sci-Hub、LibGen，也不用预印本替代正式期刊版本。
+- **默认跳过预印本**：混合列表里的 arXiv / bioRxiv / medRxiv / chemRxiv / `posted-content` 等预印本默认记为 `unsupported` 跳过；仅当用户显式要求并传入 `-include_arxiv` 时才下载列表中的预印本条目（支持 `10.48550/arXiv.*`、`arXiv:YYMM.NNNNN`、`https://arxiv.org/abs|pdf/...` 及 `posted-content` DOI），且**绝不用预印本替代正式期刊 DOI**。
 - 补充材料、SnapShot、采访、旧缓存都不算下载成功。
 - **不限期刊**。缩写表只是给常用刊固定叫法，表外的期刊照常下载，缩写从元数据里自动生成。
 - 不读取、复制或转发 Cookie / profile。WebVPN 账号和密码保存在各自 profile 下、由 Windows DPAPI 加密；不得写源码、命令行、日志或报告。
@@ -140,6 +140,7 @@ python <skill目录>/scripts/edge_download.py <skill目录>/examples/dois-sample
 | `-human_wait N` | **只**在遇到 hCaptcha / reCAPTCHA 图形验证时把标签页弹到前台等 N 秒。默认 Cloudflare 由脚本拟人化点击通过；配合 `-no_auto_click` 时 Cloudflare 同样弹到前台等你手动点 |
 | `-no_auto_click` | 禁用 Cloudflare Turnstile 自动点击；`-human_wait > 0` 时把验证标签页弹到前台等你手动完成，`-human_wait 0` 时立即报 `captcha` 退出 |
 | `-no_webvpn` | 强制禁用直连失败后的 ZJU WebVPN 兜底（默认两端均启用「直连优先 → 失败回退 WebVPN」，仅自动跳过已知不兼容站点 `journals.aps.org`、`cell.com`） |
+| `-include_arxiv` | 允许下载输入列表里的预印本条目（arXiv DOI/ID/URL、bioRxiv/medRxiv/`posted-content` 等）；默认关闭，且绝不用预印本替代正式期刊 DOI |
 | `-data_dir` | 本机状态根目录（默认 `~/.pj/p-literature-download`），下辖 `profile/` 与 `download/` |
 | `-selftest` | 只跑离线自检，不联网、不下载 |
 
@@ -227,6 +228,7 @@ DOI 后缀 = DOI 去掉 `10.xxxx/` 前缀、转小写、`/` 等非法字符换�
 脚本**在开浏览器之前**先查元数据定名。只有这几类会报告并跳过，不下载：
 
 - `metadata unavailable` —— Crossref 和 doi.org 都查不到，多半 DOI 本身有问题
+- `preprint excluded (use -include_arxiv)` —— 预印本条目（未传 `-include_arxiv` 时默认跳过）
 - `supplementary component` —— 补充材料条目
 - `excluded article type` —— SnapShot 之类的非正文条目
 - `publication year missing` / `title missing` —— 元数据缺字段，凑不出文件名
