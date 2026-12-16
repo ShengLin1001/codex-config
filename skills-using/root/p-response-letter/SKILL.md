@@ -30,10 +30,12 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 6. **自然段推进 + 独立行红字下划线收尾句（本组 AM 范式）**：
    - 短/中回复直接用连贯自然段推进，避免套用 `1. **粗体短语标题（括弧摘要）。**` 清单腔；遇争议不卑不亢，直接给边界与定量证据，不用机械套话。
    - 开场总体感谢简洁自然，不机械复述审稿人每一句夸奖，也不在总信开头塞超长数字流水账。
-   - 每条涉及改稿的回复结尾**另起一段**，用本组惯用句式收口并明确指出稿件/SI 修改位置，如 `To comply with your suggestion, we have revised Section X (Page Y, Lines Z)...`（审阅与 Word 交付版中该段统一用**红色加下划线**标示；正文尚未修改时只写章节与图号，严禁编造页码行号）。需要展示修订片段时紧随其后给出清晰蓝字引文块。
-7. **双语同步、单轮标红与科学诚实**：
+   - 每条涉及改稿的回复结尾**另起一段**，用本组 *Acta Mater.* 2026 惯用句式收口并精确指出稿件/SI 修改位置，如 `To comply with your suggestion, we have revised Section X (Page Y, Lines Z) to ...` 或 `To address your concern, we have added ... in Section X (Page Y, Lines Z).`（审阅与 Word 交付版中该段统一用**红色加下划线**标示；正文尚未排版前只写章节与图号，严禁编造页码行号）。**严禁在各问末尾直接粘贴大段蓝字改稿原文块**（修订稿正文已标蓝，审稿人按定位查阅即可；仅当审稿人明确要求逐字核对某句或极短单句纠错时才可例外）。
+7. **标点、去模型腔、双语同步与科学诚实（直嵌 `language.md` 硬规则）**：
+   - **标点纪律**：优先逗号，其次句号，**少用分号**（中英文凡能拆句或改逗号处一律不用分号）；**不用破折号**（`—`、`–`）插入解释或补充说明；**冒号尽量不用于句中引出解释或列举**（图注编号、比值、公式与标题除外）。
+   - **严禁模型腔词汇（按词形严格生效）**：英文禁用 `delve, underscore, showcase, leverage, harness, foster, bolster, catalyze, unearth, illuminate, navigate, scrutinize, transcend, boast, embark, grapple, juxtapose, encompass, emphasize`；`intricate, meticulous, pivotal, nuanced, multifaceted, groundbreaking, innovative, transformative, invaluable, commendable, renowned, exhaustive, actionable`；`additionally, notably, seamlessly, profoundly, strategically, thoughtfully, undoubtedly, accurately`；`realm, tapestry, testament, journey, milestone, ecosystem, prowess, essence, intricacy, utilization`；`shed light on, deep dive, game changer, vital role, knowledge gap`（中文同步避开对应翻译腔与空洞强调词）。
    - 同时维护英文主稿与中文审阅净稿时，严格保持 1:1 逐段同步；每轮修改先将上一轮红字清黑，**仅将本轮新改词句标红（`#D93025`）**。
-   - 压缩篇幅与去黑话时守住证据边界，不扭曲数据或拔高动词强度；凡新增文献与因果论述须先实读 PDF 原文核验；不掺 `language.md` 模型腔词汇与高频长破折号（`—`）。
+   - 压缩篇幅与去黑话时守住证据边界，不扭曲数据或拔高动词强度；凡新增文献与因果论述须先实读 PDF 原文核验。
 
 ## 典型回复结构（供节奏参照）
 
@@ -54,6 +56,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 - [ ] 全文零跨审稿人互引（无 `see Response to Reviewer` / `见审稿人 X`）；跨审稿人共用图均独立顺序重编号；每问首次出现的关键符号/判据公式均已就地定义。
 - [ ] 全文说人话、无自造术语、无随意省略变量名/限定词；展开数据图优先句首 `As shown/illustrated in Fig. ...`（无“为方便查阅下方附上”式贴图句）；多面板按图序展开不跳号。
 - [ ] 无频繁括号夹带长解释或双层嵌套括号；紧扣原问，无未问及的内部细枝末节、目测自造阈值或无用中间统计数。
-- [ ] 每条改稿收尾句均另起一段、采用 `To comply with your suggestion / comments, ...` 规范句式（标红加下划线）并准确定位改稿处。
+- [ ] 标点与语言合规：优先逗号和句号，全文少用分号，无破折号插入解释，无句中解释冒号，无 `language.md` 模型腔禁词。
+- [ ] 每条改稿收尾句均另起一段、采用 `To comply with your suggestion / comments, ...` 规范句式（标红加下划线）并准确定位改稿处，末尾无冗余大段蓝字改稿原文粘贴块。
 - [ ] 插图均符合 `p-plot-figure`（无底注灰字、无网格、子图 title 不加粗且字号匹配轴字体、主刻度 ≤ 7）；无臃肿数据罗列大表。
 - [ ] 审稿人原文逐字保留；中英文 1:1 同步且仅本轮新改标红；作者批注已先留 Git 快照并逐条核销，无残留 AI 过程说明或占位套话；图/表编号全篇一致。
