@@ -11,6 +11,8 @@
 用户级 skill **只从本仓库的 `skills-using/` 装**，不从任何别的仓库装。
 `skills/`、`skills-generating/`、`skills-bak/` 只是归档，一律不装。
 
+日常用户级与三端全量同步（`agy` + `~/.agents/skills` + `~/.claude/{skills,hooks,agents}`）优先用纯 Python 入口 `scripts/pei_ai_univ_sync.py`（仅本机加 `-local`，详见 `README.md`）；需要项目级 `-project <域>` 安装或维护 `npx skills` 锁文件时再用 `scripts/pei_ai_univ_reinstall`：
+
 ```bash
 ./scripts/pei_ai_univ_reinstall -global -root                            # 用户级装 skills-using/root/
 ./scripts/pei_ai_univ_reinstall -global -root -project academic python   # 再带上两个项目域
