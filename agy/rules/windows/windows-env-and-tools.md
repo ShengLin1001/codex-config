@@ -14,6 +14,7 @@ description: 本机 Windows 11 工具链（OVITO/PDF/hetbuilder/PotPlayer）、m
 - **常驻服务**：
   - **MCP 与共享守护**（`playwright` 8931、`windows-mcp` 8932、`mobile-mcp` 8933，以及 `cua-driver` 命名管道守护）由 `D:\software\ai\mcp-keeper` 独立开机自启托管（不再由浮屿托管）；异常先查 `mcp-keeper` 日志、端口监听或 `cua-driver status`。
   - **浮屿**（`fuyu.exe`）常驻托管 `cc-connect`（`focusd.cc-connect`）、SSH 代理隧道与 SNTP 校时插件；隧道异常先看浮屿是否在跑。
+- **无桌面自建工具双入口（2026-12-16）**：本机已清空桌面并日常使用 Flow Launcher，自建脚本/便携启动器一律不放桌面；终端短命令放 `C:\Users\louis\.local\bin\`（已在系统 `PATH`），图形/搜索快捷方式放 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\自定义工具\`（新增 `.lnk` 未即时搜到时呼出 Flow Launcher 输 `reload`）。
 
 ## 网络、端口与代理
 - **端口冲突排查**：本地服务遇端口绑定失败时，先查动态保留段 `netsh int ipv4 show excludedportrange protocol=tcp`。
