@@ -442,11 +442,18 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
             print(f"  ❌ 缺失规则文件：{dict_r['path']}")
             continue
         dict_au = dict_r["audit"]
-        ok = (not dict_r["bom"]) and (not dict_au["over_limit"]) and (not dict_au["lrel_hit"]) and (not dict_au["lmissing"])
+        ok = (
+            (not dict_r["bom"])
+            and (not dict_au["over_limit"])
+            and (not dict_au.get("over_bytes"))
+            and (not dict_au["lrel_hit"])
+            and (not dict_au["lmissing"])
+        )
         icon = "✅" if ok else "⚠️ "
+        kb_str = f"/{dict_au['byte_size'] / 1024.0:.1f}KB" if "byte_size" in dict_au else ""
         print(
             f"  {icon} AutoDream {Path(dict_r['path']).name}: "
-            f"{dict_au['line_count']}行, bom={dict_r['bom']}, rel={dict_au['lrel_hit']}, missing={dict_au['lmissing']}"
+            f"{dict_au['line_count']}行{kb_str}, over_bytes={dict_au.get('over_bytes', False)}, bom={dict_r['bom']}, rel={dict_au['lrel_hit']}, missing={dict_au['lmissing']}"
         )
     dict_n = dict_art["notes"]
     dict_sc = dict_art["sidecar"]

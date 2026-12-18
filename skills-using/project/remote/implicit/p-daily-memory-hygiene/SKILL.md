@@ -21,6 +21,7 @@ description: "ALWAYS invoke BEFORE auditing, reviewing, troubleshooting, or modi
 - **扫描、防活跃与分片**：纳入已归档会话；游标仅存本地 `state.json`，有游标时直接按 `last_scan_ts - 300s` 无缝衔接不截断（`-lookback_hours 168` 仅冷启动兜底），单批软上限 35 会话按时间正序分窗推进防长假后并发爆炸；前置排除自身 `project_id`/`SELF_TAG` 与缺失 transcript 的记录，自动跳过 `status != IDLE` / `not_fully_idle != 0` / 近 10 分钟冷却中会话并记入 `deferred_ids`（48h TTL 防僵尸锁死游标）；续聊会话按 `ts_max > prev_mtime + 1s` 严格提取新轮并附 1 轮不计入字节与元数据的 `[前情参考，已沉淀，勿重复提取]` 锚点；附挂 `step_count >= 10` 子代理；优先读 `transcript_full.jsonl` 导出 100% 无损 `U+A`（去旁白、去 `⋯`、不含 `thinking`/工具输出），按体积自动分片（单项目 `>= 20 KB` 独立成包并附 7 天纯用户原话与实读上游 Skill，小项目无损合入 `_light-projects.md`，单包超 `220 KB` 自动按会话切块）；支持 `-full_history` 全历史导出（须配独立临时 `-state_path`）。
 - **模型与双眼把关**：主会话固定 `--model=gemini-4-neon-high`；按 `data/projects/*.md` 并发派只读 `research` 子代理（`Model="inherit"`）逐包无损提取，主会话独立复核消冲突与分级落盘（不再另派第 3 遍终审子代理）；编辑 `.agents/rules/*.md` 前先 `read_file` 加载 `p-agent-doc-writing/SKILL.md`。
 - **游标防竞态**：扫描轮写 `scan-batch.md`、`projects/*.md` 与 `pending-cursor.json`（含 `processed` 与 `deferred_ids`）；`-commit_cursor` 合并快照且保留 `scan-batch.md` 与 `projects/` 不覆写、不重扫 DB。
+- **防胖与单点归属红线**：AutoDream 体检同时卡 **`<= 60` 行** 与 **`<= 8 KB`**（防单行硬塞长段绕过行数限制）；凡已落工作区 `.agents/rules` 或拟晋升上游 `SKILL.md`/常驻规则的条目严禁再往 `deja` 重复落盘；单条 `deja` 限 `<= 220` 字（只写坑/根因/做法/适用边界，不写流水账与瞬时指标）；超 `8 KB`/超 `60` 行或已过截止日的阶段性工作台规则须列入高影响清单提议瘦身或归档。
 - **同桶红线**：标有 `⚠️同桶N条` 的 `deja` 笔记严禁建议或执行整桶 `deja promote --state superseded`，仅允许用户确认后单行编辑 `notes.jsonl` 并执行 `D:\software\ai\deja-vu\deja.exe index`。
 - **只读复盘边界**：复盘任务默认纯只读，严禁代执行高影响待确认项、擅自改配置/笔记或在 `codex-config` 自动提交。
 
