@@ -21,7 +21,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
    - 每张嵌入回复信的图都须自然融入该问的物理论证中，**严禁**写“为方便您查阅，下方一并附上 Fig. RX”式生硬贴图句；解读多面板组合图时，正文叙述须严格按照图面板编号顺序推进（如 `(a–c) → (d, e) → (f, g)`），不来回跳号指代。
    - 括号仅用于正文/SI 定位、简短符号定义或极简并列数值，严禁在括号内塞完整补充句或两层嵌套说明。
 4. **紧扣原问，不跑题、不抖露内部黑盒、指标统一且不自造数字**：
-   - 审稿人问哪几个因素就直答哪几个，不自行发散或绕回未问及的因果；展示新方法或路径对比时，**先给已知基准态验证**，再给非平衡态新结果。
+   - 审稿人问哪几个因素就直答哪几个，不自行发散或绕回未问及的因果；展示新方法或路径对比时，**先给已知基准态验证**，再给非平衡态新结果；引用前人文献对比时优先正面肯定其适用机理再过渡到己方证据，避免抓着前人配图次要偏差做对抗式批驳。
    - 仅向追问该细节的审稿人交代滤波、裁边等内部处理；不往回复正文堆砌审稿人未问到的内部流程与计算细枝末节（软件小版本号、合成校验测试等）；只讲图中有直接证据的结论。
    - 跨体系对比及回复信新图与正文已有图须**统一物理指标与定义口径**（如统一用全路径最大势垒而非分段势垒）；**严禁凭目测自造无明确定义或出处的定量分界**，也不塞入不支撑核心结论、读者看不出怎么算的中间统计数（无明显变化直接定性表述即可）。
 5. **图表精简，图优于表**：
@@ -35,7 +35,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
    - **标点纪律**：优先逗号，其次句号，**少用分号**（中英文凡能拆句或改逗号处一律不用分号）；**不用破折号**（`—`、`–`）插入解释或补充说明；**冒号尽量不用于句中引出解释或列举**（图注编号、比值、公式与标题除外）。
    - **严禁模型腔词汇（按词形严格生效）**：英文禁用 `delve, underscore, showcase, leverage, harness, foster, bolster, catalyze, unearth, illuminate, navigate, scrutinize, transcend, boast, embark, grapple, juxtapose, encompass, emphasize`；`intricate, meticulous, pivotal, nuanced, multifaceted, groundbreaking, innovative, transformative, invaluable, commendable, renowned, exhaustive, actionable`；`additionally, notably, seamlessly, profoundly, strategically, thoughtfully, undoubtedly, accurately`；`realm, tapestry, testament, journey, milestone, ecosystem, prowess, essence, intricacy, utilization`；`shed light on, deep dive, game changer, vital role, knowledge gap`（中文同步避开对应翻译腔与空洞强调词）。
    - 同时维护英文主稿与中文审阅净稿时，严格保持 1:1 逐段同步；每轮修改先将上一轮红字清黑，**仅将本轮新改词句标红（`#D93025`）**。
-   - 压缩篇幅与去黑话时守住证据边界，不扭曲数据或拔高动词强度；凡新增文献与因果论述须先实读 PDF 原文核验。
+   - 压缩篇幅与去黑话时守住证据边界，不扭曲数据或拔高动词强度；凡新增文献与因果论述须先实读 PDF 原文核验；对比实验与模拟图像须核实实空间特征与明暗极性一致，不单凭单一衍生比值宣称吻合。
 
 ## 典型回复结构（供节奏参照）
 
