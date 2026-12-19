@@ -37,7 +37,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 6. **对话感、人味与独立行红字下划线收尾句（本组 AM / NC 范式）**：
    - **总评与分问“接梗、分级致谢、去自说自话”**：每位审稿人的总评回应先承接对方具体评价与立场（肯定项/大修要求/保守态度），再用 1 句概括针对该审稿人所做的实质工作（**不逐字复述对方夸奖**），以 `Below are our point-by-point responses, and the corresponding revisions are highlighted in the revised manuscript.` 过渡；各问按轻重**分级致谢**（难题具象致谢，小勘误/消歧/直接认同可省去致谢直答）；避免用连续设问句自问自答或背诵论文目录，优先用陈述句或 `In short` 先给总判并咬合审稿人原词与推理链；长文采用轻动作转承（`First, we examine... Next, we compare...`）推进，不靠 `As shown in` / `Moreover` 机械排比，也不把图上清晰可见的几十个数字逐一念成流水账。
    - **真错正式认账、误读揽责、坦诚边界与温和协商**：遇真缺陷首句用正式礼貌学术语气直接认账并说明替代方案（如 `Thank you for pointing out this methodological error. We have replaced ...`，**忌口语化的 `You are right...` 或 `abandoned`**），零辩解；具体细节补问类条目仍保留简短礼貌开场致谢（如 `Thank you for pointing out these missing experimental details.`），不生硬省略；遇审稿人误读原稿或图件，先归因于己方原稿/原图未标清（`which may have led to this misunderstanding`）再温和澄清，**严禁科普说教或全大写 `NOT` 强硬反驳**；坦诚交代历史简写原因、算力/实验极限与未重算边界（外推须补物理因果桥接，不装全能）；不采纳修改建议时沿「认可概念定义 → 本体系主导物理证据 → 替代指标破坏文献可比性 → 同类先例」温和协商，禁生硬写出 `We respectfully disagree`。含大段推导时主答保持 2–3 段聚焦对话，完整推导后置同问末尾 `Details on ...:` 小节。
-   - **自然段推进与收口句零复读**：短/中回复直接用连贯自然段推进，避免套用 `1. **粗体短语标题（括弧摘要）。**` 清单腔；展开定量对比时，先闭合同一主角的“模拟↔实验”主线再用 `By contrast` 等对称引出对照组；单句以短句为主，避免用 `with ... and ...` 连续挂接独立事实。
+   - **自然段推进、句长节奏与收口句零复读**：短/中回复直接用连贯自然段推进，避免套用 `1. **粗体短语标题（括弧摘要）。**` 清单腔；展开定量对比时，先闭合同一主角的“模拟↔实验”主线再用 `By contrast` 等对称引出对照组；英文正文以短中句交替为主（平均 16–22 词、P90 ≤ 32 词、`>35` 词预警、`>45` 词硬拆，不连续 4 句超 28 词，避免单句连续挂接两层以上 `which/whereas/with/thereby` 从句或独立事实）。
    - **收尾定位句（本组 AM 范式，按审稿人语气选 `concern` vs `suggestion`）**：多段涉及改稿的回复结尾**另起一段**，严格按审稿人原问语气选用起手式——面对质疑、方法学指错或唯一性怀疑用 **`To address your concern, ...`**，面对建设性修改或补充要求用 **`To comply with your suggestion(s), ...`**（避免笼统套用 `comments`）——精确指出稿件/SI 修改位置（含已定稿 Word 连续 `Page X, Lines Y–Z`；审阅与 Word 交付版统一用**红色加下划线**；未排版前只写章节与图号，严禁编造页码行号）；极短单段答复可将定位句接于同段末句，纯释疑且不改稿的条目答透即止；正文与收口句不紧邻双重复读（修改章节清单只在收口句说一次），动词（`added / revised / clarified`）严格核对正文实际 diff 零虚报；图号/引文类勘误顺手全稿通查并附一句确认。**严禁在各问末尾直接粘贴大段蓝字改稿原文块**（仅审稿人要求逐字核对极短单句时例外）。
 7. **标点、去模型腔、双语同步与科学诚实（直嵌 `language.md` 硬规则）**：
    - **标点纪律**：优先逗号，其次句号，**少用分号**（中英文凡能拆句或改逗号处一律不用分号）；**不用破折号**（`—`、`–`）插入解释或补充说明；**冒号尽量不用于句中引出解释或列举**（图注编号、比值、公式与标题除外）。
@@ -62,6 +62,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 
 ## 交付前自检
 
+- [ ] **必跑确定性机检并确认 `exit 0`**：运行 `python ../p-article-polishing/scripts/check_academic_prose.py <rl.md> -mode rl`（核查 `>45w=0`、Obsidian HTML/LaTeX 标签安全、图链有效、模型腔禁词、标点与裸 `Ref. [X]` 均为 `0`；中文同步稿同跑以验标签与图链）。
 - [ ] Cover Letter 与 Response Letter 职责已严格切分（RL 顶部无 `Dear Editor`/元数据/草稿注、末尾无落款；总评回应不逐字复述夸奖；正文与收口句无紧邻复读，无连续设问句自问自答）。
 - [ ] 全文零跨审稿人互引（无 `see Response to Reviewer` / `见审稿人 X`）；跨审稿人共用图均独立顺序重编号；每问首次出现的关键符号、缩写与判据公式均在首现处就地定义（不拖到图注才补）。
 - [ ] 全文说人话、无自造术语、无随意省略变量名/限定词；展开数据图优先句首 `As shown/illustrated in Fig. ...`（无“为方便查阅下方附上”式贴图句）；多面板按图序展开不跳号。

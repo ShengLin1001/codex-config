@@ -63,7 +63,7 @@ description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or transl
 - 术语、符号、连字符、单位写法、图号体例、时态、大小写：跟随目标稿的既有约定。不用通用 linter 或"看起来更学术"的直觉去覆盖作者已经统一的用法（包括作者刻意保留的悬挂连字符、方向符号、非常规单位形式）。
 - **整稿任务开工前先建清单**：通读时把术语、缩写、符号、参考态与比较基准、单位写法、时态的既有口径记成一张短清单，之后边改边对照，收尾再核一遍。先立清单是为了不在修改过程中引入新的不一致——事后统一比一开始就统一贵得多。作者本身不一致时，清单里标出来问，不自行择一。
 - **写前动宾搭配回查**：改写或新增涉及核心动作与术语的句子前，先检索目标稿原文（`grep`）复用既有动宾搭配与常用词（如正文一直写 `separate/decouple the contributions`，就不自造 `decouple the parameters` 或正文未用过的近义副词）。
-- **反向同样成立：不掺入模型腔。**不为显得学术而引入目标稿没有的模型化用词；单句超过 ~35 词或连续挂接两层以上 `and/with/which` 分句时拆句。破折号不是连字符——`FCC- and HCP-`、`low-SFE` 这类构词属于上一条的作者约定，保留不动。**禁词表、哪些词形不受限、标点与括号克制、口语避用见 [references/language.md](references/language.md) 末节「不掺模型腔」，动笔前必核对，不凭印象删词。**（强调词如 `critical`、`It is worth noting` 不是禁用词，判据同样在该节。）
+- **反向同样成立：不掺入模型腔并控制句长节奏。**不为显得学术而引入目标稿没有的模型化用词；英文正文保持短中句交替（平均 18–25 词、P90 ≤ 35 词、`>35` 词预警、`>48` 词硬拆，不连续 4 句超 30 词，避免单句连续挂接两层以上 `which/whereas/with/thereby` 分句）。破折号不是连字符——`FCC- and HCP-`、`low-SFE` 这类构词属于上一条的作者约定，保留不动。**禁词表、哪些词形不受限、标点与括号克制、口语避用见 [references/language.md](references/language.md) 末节「不掺模型腔」，动笔前必核对，不凭印象删词。**（强调词如 `critical`、`It is worth noting` 不是禁用词，判据同样在该节。）
 - 某个句子里的词语替换只在那个句子里成立，不升级成全文查找替换。
 
 ## 作者的格式习惯
@@ -131,5 +131,6 @@ description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or transl
 
 ## 交付
 
+- **必跑确定性机检并确认 `exit 0`**：运行 `python scripts/check_academic_prose.py <manuscript.md> -mode manuscript`（审稿返修仅验标色改动时加 `-scope colored`），确认 `>48w=0` 以及结构、标签、模型腔禁词与标点违规归零后再交付。
 - 交付时说明改了哪几类问题、哪些点仍需确认。
 - 整稿任务在收尾时过一遍：语法、拼写、时态、单复数、英美拼写是否全文一致；术语、缩写、符号、单位是否与开工时那张清单同一口径（整稿才做，短段落不需要）。
