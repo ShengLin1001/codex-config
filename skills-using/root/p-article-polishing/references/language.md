@@ -171,9 +171,11 @@
 
 **有确切技术所指才用**：`align`、`complex`、`surpass`、`unveil`、`necessitate`、`noteworthy`、`versatile`、`deeper`、`advancement`。这些在参考论文里出现过，用于 `aligned lattice`、`complex oxide` 这类实指没问题，不用作泛化的强调。`landscape` 在 `energy landscape` 中正常使用，不受限。
 
-**标点**：优先逗号，其次句号，分号少用。
+**标点与口语避用**：优先逗号，其次句号，分号少用。
 
 - 不用破折号（`—`、`–`）插入解释或补充说明，改逗号或拆成两句。这里说的是破折号，不是连字符：术语构词里的 `-`（`FCC- and HCP-`、`low-SFE`、`out-of-plane`）是作者约定，保留不动。
 - 冒号尽量不用于句中引出解释或列举，同样改逗号或拆句。图注编号、比值、公式或标题里的固定写法不受影响。
+- 括号仅用于缩写首次定义、简短符号、图/式落点或极简并列数值，不往括号里塞完整解释句或长因果补充。
+- 正式转折避用偏口语的 `Even so`、`Still`（改 `Nevertheless` / `However`）；表达能量或数值差值不用易歧义的 `separation`（改 `difference` / `gap`），不写口语 `dip`。
 
 反向不成立：`critical`、`crucial`、`fundamental`、`remarkable`、`universal`、`It is worth noting` 不是禁用词，判据是有没有数字、引用或清楚逻辑支撑。

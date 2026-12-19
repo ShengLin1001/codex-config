@@ -22,6 +22,14 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
   - 含 MathType / OMML 行内公式时若用倍行距，不同公式高度会导致同段行距忽宽忽窄。必须在 **`docDefaults`、`Normal`、`Heading 1`、`Heading 2`、`Heading 3` 样式层与段落层统一设定固定行距（`lineRule="exact"`，默认 `24.0 pt` / `480 twips`，对齐 AM 2026 的 `23.5–25 pt` 基线，可用 `-line_spacing_pt` 微调）**。
   - **插图段与独立行间公式段例外（防裁切红线）**：内联图片所在段以及单独成行的行间公式段（`$$...$$` / `<m:oMathPara>` / 独立居中 MathType 行间公式）**严禁**设 `exact` 固定行距（否则图片或高分式/矩阵会被裁成 24 pt 细条），必须显式设回**单倍行距（`SINGLE / 1.0`）**，行间公式段辅以段前/段后 `6 pt` 留白。
   - **行内分式禁止上下堆叠**：行内公式（`$...$`）严禁使用上下分子分母堆叠分式（如 `\frac{a}{6}` 在 MathType OLE 中高达 `31.15 pt`，必然超出 `24 pt` 固定行距被截断）；脚本自动将行内 `\frac{A}{B}` 扁平化为线性斜杠形式（`a/6`、`(a+b)/c`）。真正复杂、必须上下堆叠的分式应独立成行作为行间公式（`$$...$$`，单倍行距）排版。
+  - **正文 Manuscript vs 回复信 RL 版式基线（对齐 AM 2026）**：
+
+| 文档类型 | 固定行距 | 修订标色 | 关键节点分页 |
+|---|---|---|---|
+| **Response Letter** | **`24.0 pt`** | 蓝字正文引文 + 红字下划线收尾句 | 除首个外每个 `Reviewer #N` 前分页 |
+| **Manuscript（审改稿）** | **`21.0 pt`**（接近单倍，且安全包住 `b_{30°}/b_{90°}` 等行内 OLE 不裁切；首页纯文本 Abstract/Keywords 可用 `16.5 pt` 防 Keywords 掉第 2 页） | 黑字 + **黄底高亮**（`<w:highlight w:val="yellow"/>`，含公式内 `<w:rPr>`） | `1. Introduction`、`Table`、`Figures` 与每张独立图、`References` 前强制分页 |
+
+  - 导出正文审改稿后，必须以 `check_word_rl.py` 实测 `ole_exact_clip == 0` 并抽检 PDF 页面，确认 `b_{30°}`/`b_{90°}` 与带上划线公式无顶部/底部裁切（绝不盲目套用 `16.3 pt` 压裁公式）。
 
 ### 2. 三级导航栏大纲与内容角色样式表
 

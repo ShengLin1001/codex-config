@@ -5,6 +5,7 @@ description: 文献检索与引用核验（CrossRef/OpenAlex）、付费墙下�
 # 学术文献与跨平台脚本通用边界
 
 ## 文献检索、下载与归档
+- **找全文 PDF 先查本机 Zotero 库**：查找参考文献全文按「当前项目目录 → 本机 Zotero 活跃库（按 `prefs.js` 核对真实 `zotero.sqlite`/`storage/`，当前在 `F:\data\zotero\`）→ 联网检索/下载」顺序执行；未查 Zotero 不得声称本地缺失或重复下载。
 - **DOI/引用必核验**：网页搜索返回的 DOI/引用编造率高，写入报告或下载前必须用 CrossRef API（`https://api.crossref.org/works/<DOI>` 或 `?query.bibliographic=<标题>`）核实存在且元数据匹配。
 - **OpenAlex 限制**：匿名配额有限（先看 `X-RateLimit-Remaining`）；订阅刊摘要覆盖偏低，统计文献量时改用 `title.search` 作下限并配合 CrossRef 补充。
 - **付费墙全文**：调研结论依赖付费墙全文细节时，直接用 `p-literature-download` 批量下 PDF 并核验抽文本，不让用户手动下、不只凭摘要下结论。
