@@ -1,0 +1,4 @@
+interface:
+  display_name: "P Learn"
+  short_description: "深度蒸馏工作会话（含压缩前原文、批注、旁路提问与子代理），诊断反复犯错根因并按防线层级沉淀经验"
+  default_prompt: "使用 $p-learn 审视当前会话的原文、批注、旁路提问与子代理记录，按 R1-R4 诊断反复犯错根因并给出经验沉淀审批表。"
