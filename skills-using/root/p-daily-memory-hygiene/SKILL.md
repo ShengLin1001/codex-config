@@ -1,6 +1,6 @@
 ---
 name: p-daily-memory-hygiene
-description: "ALWAYS invoke BEFORE auditing, reviewing, troubleshooting, or modifying the Windows Antigravity `daily-memory-hygiene` scheduled task — `sidecar.json`, `scan_recent_sessions.py`, `latest-hygiene.md`, `scan-batch.md`, cursor state, or its memory-extraction workflow. Do NOT inspect or edit the scheduled task without loading this skill first. Do NOT invoke for ordinary `deja` recalls or non-scheduled memory edits. 触发：复盘定时任务、昨天/今天的定时任务干得怎么样、检查自生成记忆、定时任务模型或费用不对、改 scan_recent_sessions.py、改 daily-memory-hygiene 的 sidecar.json、游标竞态、AutoDream 误报。"
+description: "ALWAYS invoke BEFORE auditing, reviewing, troubleshooting, or modifying the Windows Antigravity `daily-memory-hygiene` scheduled task — `sidecar.json`, `scan_recent_sessions.py`, `latest-hygiene.md`, `scan-batch.md`, cursor state, or its memory-extraction workflow. Do NOT inspect or edit the scheduled task without loading this skill first. Do NOT invoke for ordinary `deja` recalls or non-scheduled memory edits. 触发：复盘定时任务、复盘/检查 auto-dream 效果、昨天/今天的定时任务干得怎么样、检查自生成记忆、定时任务模型或费用不对、改 scan_recent_sessions.py、改 daily-memory-hygiene 的 sidecar.json、游标竞态、AutoDream 误报。"
 ---
 
 # Daily Memory Hygiene 定时任务复盘与维护
@@ -13,7 +13,7 @@ description: "ALWAYS invoke BEFORE auditing, reviewing, troubleshooting, or modi
 - **运行产出与日志**：`C:\Users\louis\.gemini\antigravity\sidecar_data\daily-memory-hygiene\` 下的 `events\*.json`（定时与 `Run Now` 触发真源）、`logs\sidecar.log` 与 `data\{latest-hygiene.md,scan-batch.md,projects\*.md,state.json,pending-cursor.json}`
 - **会话库与记忆库**：`C:\Users\louis\.gemini\antigravity\conversation_summaries.db`（同时按 `app_data_dir` 读取 `antigravity\brain\` 与 `antigravity-cli\brain\`）、`C:\Users\louis\AppData\Roaming\deja\notes.jsonl`
 - **计费口径**：`F:\core\agy-quota-hub\collector\sync_usage.py`（`extract_sanitized_step(rec, "app", cid)`）+ `F:\core\agy-quota-hub\server\pricing.json`
-- **本 skill 上游真源**：`F:\core\codex-config\skills-using\project\remote\implicit\p-daily-memory-hygiene\`；改完同步至 `F:\scratch\ai_agent\{.agents,.claude,.hermes}\skills\p-daily-memory-hygiene\`。
+- **本 skill 上游真源**：`F:\core\codex-config\skills-using\root\p-daily-memory-hygiene\`（Windows 全局 skill，已列 `skills-using\windows-only.txt`）；改完提交后经 `pei_ai_univ_sync.py` 同步至本机三端全局目录（`~/.gemini/config/skills/`、`~/.agents/skills/`、`~/.claude/skills/`），非 Windows 端自动跳过。
 
 ## 已定策略红线
 
@@ -29,7 +29,7 @@ description: "ALWAYS invoke BEFORE auditing, reviewing, troubleshooting, or modi
 
 1. **跑只读审计脚本**：用 `pyforai` 执行本 skill 目录下的 `scripts/audit_hygiene_run.py`（优先读 `events/*.json` 并合并 `sidecar.log`，覆盖定时与 `Run Now`、免疫日志轮转；默认审计最近一次，指定日期加 `-date YYYY-MM-DD`，指定会话加 `-conv_id <id>`，查看完整子代理汇报加 `-show_review`）。一次获取主/多子代理模型分布、按 `USER_INPUT` 分开的「08:00 定时 / Run Now 首轮 vs 后续手动确认轮」轮数与等效费用、全部报错、窗口会话完整性、以及已改规则的 AutoDream 复检与 `notes.jsonl`/`sidecar.json` 完整性。
 2. **对照原文与实盘挑刺**：读取 `latest-hygiene.md`、`scan-batch.md`（>46 KB 按 `ByteOffset` 续读）及按需抽核 `data/projects/*.md`，再实读本轮新增/修改的规则文件与 `notes.jsonl` 对应行，核查：① 自动落盘有无证据不足、过泛、重复或越界；② 跳过会话与附挂子代理有无漏捞；③ 待确认高影响项（含上游 Skill 改进建议）是否合规；④ 若用户已在原会话确认执行高影响项，一并实盘验收。
-3. **精简汇报**：输出评分、执行/模型/费用摘要、落盘验收结果，以及挑出的真实问题或可优化项（编号供用户决定是否修改）。
+3. **精简汇报**：输出评分、执行/模型/费用摘要、落盘验收结果，以及挑出的真实问题或可优化项（编号供用户决定是否修改）；若本轮存在未批复的高影响项，顺手附一段可直接复制给原定时任务会话的建议批复文案（按既定边界微调，如截止日前暂缓大瘦身、同桶旧 `deja` 补清理等）。
 
 ## 修改脚本或配置后的必检项
 
