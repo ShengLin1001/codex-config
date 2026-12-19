@@ -13,7 +13,7 @@ PATH_TMP = Path(tempfile.mkdtemp(prefix="skillgate-test-"))
 PATH_HOME = PATH_TMP / "home"
 for _skill in ["p-code-style", "p-plot-figure", "p-agent-doc-writing", "p-git-commit",
                "p-windows-desktop", "p-article-latex", "p-android-phone",
-               "p-edge-browser", "p-hpc-workflow"]:
+               "p-edge-browser", "p-hpc-workflow", "p-daily-memory-hygiene"]:
     (PATH_HOME / ".claude" / "skills" / _skill).mkdir(parents=True)
 
 
@@ -247,5 +247,17 @@ code, err = run_hook("Write", r"C:\x\post_compact2.py", "s28b", transcript=tx_re
 assert code == 0, (code, err)
 print("✅ compact_boundary 重置门禁生效，且识别 Claude Code 原生 invoked_skills 挂回")
 
-print("🎉 25/25 通过")
+# 26. p-daily-memory-hygiene：改 sidecar.json / scan_recent_sessions.py 命中；写 latest-hygiene.md 或执行扫描脚本放行（防定时任务自锁）
+code, err = run_hook("Edit", r"C:\Users\louis\.gemini\config\sidecars\daily-memory-hygiene\sidecar.json", "s29a")
+assert code == 2 and "p-daily-memory-hygiene" in err, (code, err)
+code, err = run_hook("Write", r"C:\Users\louis\.gemini\config\sidecars\daily-memory-hygiene\scan_recent_sessions.py", "s29b")
+assert code == 2 and "p-daily-memory-hygiene" in err and "p-code-style" in err, (code, err)
+code, err = run_hook("Write", r"C:\Users\louis\.gemini\antigravity\sidecar_data\daily-memory-hygiene\data\latest-hygiene.md", "s29c")
+assert code == 0, (code, err)
+code, err = run_hook("Bash", "", "s29d",
+                     command="python C:/Users/louis/.gemini/config/sidecars/daily-memory-hygiene/scan_recent_sessions.py -lookback_hours 168")
+assert code == 0, (code, err)
+print("✅ p-daily-memory-hygiene 仅拦 sidecar.json/scan_recent_sessions.py 写入，放行 latest-hygiene.md 与定时扫描")
+
+print("🎉 26/26 通过")
 ### to here

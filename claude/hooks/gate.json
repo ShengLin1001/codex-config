@@ -9,7 +9,11 @@
     ],
     "p-article-latex": ["**/*.tex"],
     "officecli": ["**/*.docx", "**/*.pptx", "**/*.xlsx"],
-    "p-hpc-workflow": ["**/*.slurm", "**/*.sbatch", "**/INCAR", "**/KPOINTS"]
+    "p-hpc-workflow": ["**/*.slurm", "**/*.sbatch", "**/INCAR", "**/KPOINTS"],
+    "p-daily-memory-hygiene": [
+      "**/sidecars/daily-memory-hygiene/sidecar.json",
+      "**/sidecars/daily-memory-hygiene/scan_recent_sessions.py"
+    ]
   },
   "_comment_content": "content_gates 按写入/编辑内容（edit 时顺带读磁盘原文件前 64 KB）做子串匹配，彻底解决科研脚本按物理量命名（如 annni_kappa.py、run.sh、stage_and_submit.py）时路径门禁漏报与 config.py 误报问题。",
   "content_gates": {

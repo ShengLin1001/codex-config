@@ -35,6 +35,7 @@ def check_skill_gate():
             [
                 "p-code-style", "p-plot-figure", "p-agent-doc-writing", "p-git-commit",
                 "p-windows-desktop", "p-android-phone", "p-edge-browser", "p-hpc-workflow", "officecli",
+                "p-daily-memory-hygiene",
             ],
         )
         path_tx = path_tmp / "transcript.jsonl"
@@ -203,7 +204,36 @@ def check_skill_gate():
         )
         assert r_hpc_ok == {}, r_hpc_ok
 
-    print("✅ require_skill_agy 全部 8 项逻辑、内容门禁与压缩重置断言通过")
+        # 9. p-daily-memory-hygiene：仅拦 sidecar.json 与 scan_recent_sessions.py 写入，放行 latest-hygiene.md 与定时扫描（防 08:00 自锁）
+        r_hyg_json = rsg.check_tool_call(
+            {"conversationId": "conv-9a", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "edit_file", "args": {"Path": r"C:\Users\louis\.gemini\config\sidecars\daily-memory-hygiene\sidecar.json"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_hyg_json.get("decision") == "deny" and "p-daily-memory-hygiene" in r_hyg_json.get("reason", ""), r_hyg_json
+
+        r_hyg_py = rsg.check_tool_call(
+            {"conversationId": "conv-9b", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "write_file", "args": {"Path": r"C:\Users\louis\.gemini\config\sidecars\daily-memory-hygiene\scan_recent_sessions.py", "Content": "x = 1\n"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_hyg_py.get("decision") == "deny" and "p-daily-memory-hygiene" in r_hyg_py.get("reason", "") and "p-code-style" in r_hyg_py.get("reason", ""), r_hyg_py
+
+        r_hyg_md = rsg.check_tool_call(
+            {"conversationId": "conv-9c", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "write_file", "args": {"Path": r"C:\Users\louis\.gemini\antigravity\sidecar_data\daily-memory-hygiene\data\latest-hygiene.md", "Content": "# report\n"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_hyg_md == {}, r_hyg_md
+
+        r_hyg_cmd = rsg.check_tool_call(
+            {"conversationId": "conv-9d", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "run_command", "args": {"CommandLine": "python C:/Users/louis/.gemini/config/sidecars/daily-memory-hygiene/scan_recent_sessions.py -lookback_hours 168"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_hyg_cmd == {}, r_hyg_cmd
+
+    print("✅ require_skill_agy 全部 9 项逻辑、内容门禁与压缩重置断言通过")
 
 
 def check_cli_contracts():
