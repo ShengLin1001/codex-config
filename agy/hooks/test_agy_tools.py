@@ -35,7 +35,7 @@ def check_skill_gate():
             [
                 "p-code-style", "p-plot-figure", "p-agent-doc-writing", "p-git-commit",
                 "p-windows-desktop", "p-android-phone", "p-edge-browser", "p-hpc-workflow", "officecli",
-                "p-daily-memory-hygiene",
+                "p-daily-memory-hygiene", "p-md2word",
             ],
         )
         path_tx = path_tmp / "transcript.jsonl"
@@ -158,7 +158,7 @@ def check_skill_gate():
             "toolCall": {"name": "write_file", "args": {"Path": "draw_fig11.py", "Content": "from pptx import Presentation\n"}},
         }
         r_pptx = rsg.check_tool_call(dict_pptx_py, path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root)
-        assert r_pptx.get("decision") == "deny" and "officecli" in r_pptx.get("reason", "") and "p-plot-figure" not in r_pptx.get("reason", ""), r_pptx
+        assert r_pptx.get("decision") == "deny" and "officecli" in r_pptx.get("reason", "") and "p-plot-figure" not in r_pptx.get("reason", "") and "p-md2word" not in r_pptx.get("reason", ""), r_pptx
 
         # 8. p-hpc-workflow：裸 ssh/scp/rsync、#SBATCH 脚本、Python 提交驱动脚本均命中；cat ~/.ssh/config 不误拦
         for idx, cmd in enumerate(['ssh zcm6 "ls"', 'SSH new-hpc "sinfo"', 'scp a nc-n40:~/run/', 'rsync -az a/ b:c/']):
@@ -233,7 +233,15 @@ def check_skill_gate():
         )
         assert r_hyg_cmd == {}, r_hyg_cmd
 
-    print("✅ require_skill_agy 全部 9 项逻辑、内容门禁与压缩重置断言通过")
+        # 10. p-md2word：写含 from docx 的 .py 脚本必须同时命中 p-md2word 与 officecli/p-code-style
+        r_docx_py = rsg.check_tool_call(
+            {"conversationId": "conv-10a", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "write_file", "args": {"Path": "md2word_ms.py", "Content": "from docx import Document\n"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_docx_py.get("decision") == "deny" and "p-md2word" in r_docx_py.get("reason", "") and "officecli" in r_docx_py.get("reason", ""), r_docx_py
+
+    print("✅ require_skill_agy 全部 10 项逻辑、内容门禁与压缩重置断言通过")
 
 
 def check_cli_contracts():
