@@ -1441,6 +1441,7 @@ def add_reviewer_quote_paragraphs(
     keep_with_next_last: bool = True,
     keep_together_all: bool = False,
     keep_diff_red: bool = False,
+    page_break_before_first: bool = False,
 ) -> None:
     """Split <br> inside reviewer quotes into distinct paragraphs to avoid justified soft-break stretching.
 
@@ -1465,6 +1466,8 @@ def add_reviewer_quote_paragraphs(
             keep_with_next=(keep_with_next_last if is_last else True),
             keep_together=keep_together_all,
         )
+        if pidx == 0 and page_break_before_first:
+            p.paragraph_format.page_break_before = True
         append_rich_text(p, part_html, dict_omml=dict_omml, keep_diff_red=keep_diff_red)
 
 
@@ -1475,6 +1478,7 @@ def build_word_rl(
     set_include: set[str] | None = None,
     keep_diff_red: bool = False,
     reviewer_page_break: bool = True,
+    question_page_break: bool = True,
     blank_closing_tail: bool = False,
     fixed_line_pt: float = DEFAULT_FIXED_LINE_PT,
     path_ref_links: Path | None = None,
@@ -1562,7 +1566,7 @@ def build_word_rl(
 
         for item_idx, item in enumerate(rev["items"]):
             item_id = item["id"]
-            if item_idx > 0:
+            if item_idx > 0 and not question_page_break:
                 p_gap = doc.add_paragraph()
                 configure_paragraph(p_gap, fixed_line_pt=fixed_line_pt)
 
@@ -1579,6 +1583,7 @@ def build_word_rl(
                 keep_with_next_last=True,
                 keep_together_all=(not include_resp),
                 keep_diff_red=keep_diff_red,
+                page_break_before_first=(item_idx > 0 and question_page_break),
             )
             n_q_headings += 1
 
@@ -1734,6 +1739,11 @@ def parse_args() -> argparse.Namespace:
         help="Do not insert page breaks between Reviewer sections.",
     )
     parser.add_argument(
+        "-no_question_page_break",
+        action="store_true",
+        help="Do not insert page breaks before subsequent Question headings within each Reviewer.",
+    )
+    parser.add_argument(
         "-blank_closing_tail",
         action="store_true",
         help='Truncate red closing sentences after ", we" with "…" (for drafts before manuscript edits are finalized).',
@@ -1816,6 +1826,7 @@ def main() -> None:
         set_include=set_include,
         keep_diff_red=args.keep_diff_red,
         reviewer_page_break=not args.no_reviewer_page_break,
+        question_page_break=not args.no_question_page_break,
         blank_closing_tail=args.blank_closing_tail,
         fixed_line_pt=args.line_spacing_pt,
         path_ref_links=path_ref,

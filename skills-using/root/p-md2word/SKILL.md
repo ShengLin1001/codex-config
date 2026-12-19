@@ -26,7 +26,7 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 
 | 文档类型 | 固定行距 | 修订标色 | 关键节点分页 |
 |---|---|---|---|
-| **Response Letter** | **`24.0 pt`** | 蓝字正文引文 + 红字下划线收尾句 | 除首个外每个 `Reviewer #N` 前分页 |
+| **Response Letter** | **`24.0 pt`** | 蓝字正文引文 + 红字下划线收尾句 | 除首个外每个 `Reviewer #N` 前分页；同一审稿人下除第 1 条外每个 `Question` 前自动段前分页（`page_break_before`），使每条问题从页顶起 |
 | **Manuscript（审改稿）** | **`21.0 pt`**（接近单倍，且安全包住 `b_{30°}/b_{90°}` 等行内 OLE 不裁切；首页纯文本 Abstract/Keywords 可用 `16.5 pt` 防 Keywords 掉第 2 页） | 黑字 + **黄底高亮**（`<w:highlight w:val="yellow"/>`；注：VisualTeX 转 MathType OLE 会重建 `<w:r><w:object>` 并剥离 OMML 内 `<w:highlight>`，正文保持黄底、OLE 为白底 WMF 不影响审读） | `1. Introduction`、`Table`、`Figures` 与每张独立图、`References` 前强制分页 |
 
   - 导出正文审改稿后，必须以 `check_word_rl.py` 实测 `ole_exact_clip == 0` 并抽检 PDF 页面，确认 `b_{30°}`/`b_{90°}` 与带上划线公式无顶部/底部裁切（绝不盲目套用 `16.3 pt` 压裁公式）。
@@ -38,7 +38,7 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 | 文档总标题 | `Normal` | TNR `12 pt` | 黑 `#000000` | **加粗** | 无缩进，后接 1 空段 |
 | `Reviewer #N` 标题 | **`Heading 1`**（导航 1 级） | TNR `12 pt` | 黑 `#000000` | **加粗 + 单下划线** | 无缩进，`keep_with_next=True`（除首节外默认新页起） |
 | 审稿人总评 | `Normal` | TNR `12 pt` | 深蓝 `#2F5496` | *斜体* | 无缩进，逐字保留原文 |
-| **每条审稿人问题（首段）** | **`Heading 2`**（导航 2 级） | TNR `12 pt` | 深蓝 `#2F5496` | *斜体*（不额外插冗余标题行） | 无缩进，`keep_with_next=True`；多段续段用 `Normal` 防重复进大纲 |
+| **每条审稿人问题（首段）** | **`Heading 2`**（导航 2 级） | TNR `12 pt` | 深蓝 `#2F5496` | *斜体*（不额外插冗余标题行） | 无缩进，`keep_with_next=True`，同审稿人第 2 条起默认段前分页（`-no_question_page_break` 可关）；多段续段用 `Normal` 防重复进大纲 |
 | **每张图注 / 表格标题** | **`Heading 3`**（导航 3 级） | TNR `12 pt` | 黑 `#000000` | **`Fig. R<N>. <首句>.` / `Table R<N>.` 加粗 + `(a)` `(a–c)` 子图号加粗** | 无缩进，图注 `keep_together=True`、表标题 `keep_with_next=True` |
 | 作者回复首段 | `Normal` | TNR `12 pt` | 黑 `#000000` | 仅同行 **`Response:` 加粗** | **无缩进** |
 | 作者回复后续自然段 | `Normal` | TNR `12 pt` | 黑 `#000000` | 正体 | **首行缩进 2 字符（`0.85 cm` / `480 twips`）** |
@@ -112,5 +112,5 @@ python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Lette
 - [ ] `check_word_rl.py` 15 项全通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`inline_stacked_frac = 0`、`display_eq_exact_clip = 0`、`ole_exact_clip = 0`、`soft_br_in_justify = 0`、`styles_exact_ok = True`、`images_exact_clip = 0`、`missing_keep_next = 0`、`H1/H2/H3` 完整、`bad_hyperlinks = 0`。
 - [ ] （本机装有 `officecli` 时）`officecli validate <file.docx>` 报 0 errors。
 - [ ] 成品 `.docx` 体积达标（常规审阅/送审 ≤5 MB，约 3 MB；无损归档按需切 `-img_codec png`），目检高密度多面板图与电镜/FFT 小字清晰无锯齿。
-- [ ] 如已用 VisualTeX 转 MathType OLE：全篇 PDF 文本扫描 0 异常 `?`/黑菱形，目检确认无斜体数字（如 `b_{30°}`/`b_{90°}`）、无行距忽宽忽窄、无分式/上划线裁切。
+- [ ] 如已用 VisualTeX 转 MathType OLE：全篇 PDF 文本扫描 0 异常 `?`/黑菱形，核对含公式的 `Heading 3` 图注未被 VisualTeX 误剥离加粗（若被剥离，对照 OMML 备份按 `<w:b/>` 在 `<w:bCs/>` 前的 XSD 顺序原位补回），目检确认无斜体数字（如 `b_{30°}`/`b_{90°}`）、无行距忽宽忽窄、无分式/上划线裁切。
 - [ ] Word 导航栏确认三级大纲完整可跳转：`Reviewer #N (H1) → 各条 Question (H2) → 每张 Fig./Table (H3)`；所有括号引用文献可点击打开对应 DOI。
