@@ -135,13 +135,13 @@ RE_HTML_LINK = re.compile(r'^<a\s+href="(https?://[^"]+)">(.*?)</a>$')
 # Pure scalar numbers/ranges/units/plain upright indices/acronyms that belong in body TNR (with native vertAlign),
 # never as embedded equation boxes or MathType OLE objects.
 RE_PURE_SCALAR = re.compile(
-    r"^(?P<prefix>[+\-\u2212<>]|\\ge|\\geq|\\le|\\leq)?\s*"
+    r"^(?P<prefix>[+\-\u2212<>]|\\ge|\\geq|\\le|\\leq|\\sim)?\s*"
     r"(?P<num>\d+(?:\.\d+)?(?:\s*(?:\\text\{[\u2013\-]\}|[\u2013\-])\s*\d+(?:\.\d+)?)?)"
     r"(?P<suffix>"
     r"\\%|"
     r"\\times|"
     r"\^\\circ|"
-    r"\\text\{\s*(?:\\AA|\u00c5|nm|mm|px|meV/atom|eV|K|GPa|mJ/m)\s*\}(?:\^(?:\{-?\d+\}|-?\d+))?"
+    r"\\text\{\s*(?:\\AA|\u00c5|e/\\AA|e/\u00c5|nm|mm|px|Hz|N/m|meV/atom|eV|K|GPa|mJ/m)\s*\}(?:\^(?:\{-?\d+\}|-?\d+))?"
     r")?$"
 )
 RE_PLAIN_UPRIGHT_MATH = re.compile(
@@ -425,6 +425,7 @@ def emit_plain_body_math(
         r"\geq": "\u2265 ",
         r"\le": "\u2264 ",
         r"\leq": "\u2264 ",
+        r"\sim": "~",
     }
     p_txt = dict_prefix.get(prefix, prefix)
     num_txt = re.sub(r"\s*\\text\{([\u2013\-])\}\s*", r"\1", num)
@@ -1189,6 +1190,12 @@ def append_rich_text(
         )
 
 
+RE_CAPTION_SENT_SPLIT = re.compile(
+    r"(?<!\bFig)(?<!\bFigs)(?<!\bEq)(?<!\bEqs)(?<!\bRef)(?<!\bRefs)"
+    r"(?<!\bExp)(?<!\bSim)(?<!\bal)(?<!\bvs)(?<!\be\.g)(?<!\bi\.e)\.\s+(?=[A-Z]|\([a-z])"
+)
+
+
 def format_caption_markdown(caption_md: str, keep_diff_red: bool = False) -> str:
     """Normalize caption markdown to AM style: bold 'Fig. R<N>. <first sentence>.' and subpanel tags."""
     s = caption_md.strip()
@@ -1198,9 +1205,10 @@ def format_caption_markdown(caption_md: str, keep_diff_red: bool = False) -> str
     if not m:
         return s
     fig_tag, rest = m.group(1), m.group(2)
-    m_sent = re.match(r"^(.*?\.)\s+(\([a-z][^)]*\).*)$", rest)
-    if m_sent:
-        title_sent, body = m_sent.group(1), m_sent.group(2)
+    m_split = RE_CAPTION_SENT_SPLIT.search(rest)
+    if m_split:
+        title_sent = rest[: m_split.start() + 1]
+        body = rest[m_split.end() :]
         body = re.sub(r"(\([a-z](?:[–\-][a-z]|,\s*[a-z])*\))", r"**\1**", body)
         return f"**{fig_tag} {title_sent}** {body}"
     return f"**{fig_tag} {rest}**"
