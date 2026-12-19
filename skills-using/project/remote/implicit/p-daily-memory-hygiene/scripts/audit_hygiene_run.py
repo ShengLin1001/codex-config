@@ -195,6 +195,7 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
     lpath_edited: list[str] = []
     lremember: list[str] = []
     lsend_msg: list[str] = []
+    expect_deja_cli = False
 
     def _ensure_phase(p_idx: int) -> dict:
         return dict_phases.setdefault(
@@ -220,6 +221,7 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
         step_type = str(dict_rec.get("type") or "")
         ts = str(dict_rec.get("created_at") or "")
         if step_type == "USER_INPUT":
+            expect_deja_cli = False
             phase += 1
             dict_p = _ensure_phase(phase)
             raw_full = json.loads(lfull[idx - 1]).get("content") if idx <= len(lfull) else dict_rec.get("content")
@@ -230,7 +232,13 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
                 dict_p["t_start"] = ts
         if dict_rec.get("error"):
             lerror.append({"phase": phase, "line": idx, "ts": ts, "error": str(dict_rec.get("error"))[:220]})
+        if step_type == "GENERIC" and expect_deja_cli and dict_rec.get("exit_code") == 0:
+            # Only count successful CLI outputs matching "deja: remembered" so failed retries and --help never inflate counts.
+            raw_cli = json.loads(lfull[idx - 1]).get("content") if idx <= len(lfull) else dict_rec.get("content")
+            for hit in re.findall(r"deja:\s*remembered[^\r\n]*", str(raw_cli or "")):
+                lremember.append(f"[CLI] {hit.strip()}"[:160])
         if step_type == "PLANNER_RESPONSE":
+            expect_deja_cli = False
             dict_step = extract_step_fn(dict_rec, "app", cid)
             if dict_step:
                 dict_p = _ensure_phase(phase)
@@ -253,6 +261,22 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
                         lpath_edited.append(target)
                 elif name == "mcp_deja_deja" and "remember" in str(dict_args.get("mode") or ""):
                     lremember.append(str(dict_args.get("q") or "").strip('"')[:160])
+                elif name == "call_mcp_tool" and "deja" in str(dict_args.get("ServerName") or "").lower():
+                    raw_margs = dict_args.get("Arguments")
+                    if isinstance(raw_margs, dict) and "remember" in str(raw_margs.get("mode") or ""):
+                        lremember.append(str(raw_margs.get("q") or "").strip('"')[:160])
+                    elif isinstance(raw_margs, str) and "remember" in raw_margs:
+                        lremember.append(raw_margs.strip('"')[:160])
+                elif name == "run_command":
+                    # Read full CommandLine from transcript_full.jsonl because long inline scripts truncate in transcript.jsonl.
+                    cmd_str = str(dict_args.get("CommandLine") or "")
+                    if idx <= len(lfull):
+                        dict_frec = json.loads(lfull[idx - 1])
+                        for ftc in dict_frec.get("tool_calls") or []:
+                            if ftc.get("name") == "run_command":
+                                cmd_str += "\n" + str((ftc.get("args") or {}).get("CommandLine") or "")
+                    if re.search(r"\bdeja(?:\.exe)?\b", cmd_str, re.I) and re.search(r"\bremember\b", cmd_str, re.I):
+                        expect_deja_cli = True
                 elif name == "send_message":
                     if idx <= len(lfull):
                         dict_frec = json.loads(lfull[idx - 1])
@@ -527,10 +551,25 @@ def run_self_test() -> int:
                 "input_tokens": 100_000,
                 "cache_read_tokens": 0,
                 "output_tokens": 10_000,
-                "tool_calls": [{"name": "edit_file", "args": {"Path": '"F:/demo/.agents/rules/a.md"'}}],
+                "tool_calls": [
+                    {"name": "edit_file", "args": {"Path": '"F:/demo/.agents/rules/a.md"'}},
+                    {"name": "mcp_deja_deja", "args": {"mode": '"remember"', "q": '"mcp note"'}},
+                    {"name": "run_command", "args": {"CommandLine": '"deja remember --help"'}},
+                ],
             },
+            {"type": "GENERIC", "created_at": "2026-12-08T12:00:18Z", "exit_code": 0, "content": "Usage:\n  deja remember \"text\""},
             {"type": "GENERIC", "created_at": "2026-12-08T12:00:19Z", "error": "sample hook deny"},
             {"type": "USER_INPUT", "created_at": "2026-12-09T07:55:00Z", "content": "<USER_REQUEST>确认执行</USER_REQUEST>"},
+            {
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-09T07:55:03Z",
+                "model": "gemini-4-neon-xhigh",
+                "input_tokens": 10_000,
+                "cache_read_tokens": 0,
+                "output_tokens": 1_000,
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"python -c \'deja remember\'"'}}],
+            },
+            {"type": "GENERIC", "created_at": "2026-12-09T07:55:04Z", "exit_code": 1, "content": "AssertionError: Too long"},
             {
                 "type": "PLANNER_RESPONSE",
                 "created_at": "2026-12-09T07:55:05Z",
@@ -538,7 +577,13 @@ def run_self_test() -> int:
                 "input_tokens": 50_000,
                 "cache_read_tokens": 200_000,
                 "output_tokens": 5_000,
-                "tool_calls": [],
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"python batch deja remember"'}}],
+            },
+            {
+                "type": "GENERIC",
+                "created_at": "2026-12-09T07:55:06Z",
+                "exit_code": 0,
+                "content": "Command output:\ndeja: remembered under scratch/sys_ops — ok\ndeja: remembered under scratch/ai_agent — ok\n",
             },
         ]
         (path_logs / "transcript.jsonl").write_text("\n".join(json.dumps(r) for r in lrec) + "\n", encoding="utf-8")
@@ -552,8 +597,9 @@ def run_self_test() -> int:
             }
 
         dict_sum = summarize_transcript(path_tmp, cid, dict_pricing, _fake_extract)
-        assert len(dict_sum["lphase"]) == 2 and dict_sum["total_turns"] == 2, dict_sum
+        assert len(dict_sum["lphase"]) == 2 and dict_sum["total_turns"] == 3, dict_sum
         assert len(dict_sum["lerror"]) == 1 and dict_sum["lpath_edited"] == ["F:/demo/.agents/rules/a.md"], dict_sum
+        assert len(dict_sum["lremember"]) == 3, dict_sum
     print("✅ audit_hygiene_run 自检全部通过")
     return 0
 
