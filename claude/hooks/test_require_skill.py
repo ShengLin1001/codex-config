@@ -81,7 +81,7 @@ for idx, doc_path in enumerate([
     r"C:\x\skills\foo\SKILL.md",
     ".agents/rules/foo.md",
     "F:/core/codex-config/codex/AGENTS_windows.md",
-    "agy/rules/windows/ponytail.md",
+    "agy/rules/windows/windows-env-and-tools.md",
 ]):
     code, err = run_hook("Write", doc_path, f"s5-{idx}")
     assert code == 2 and "p-agent-doc-writing" in err, (doc_path, code, err)
