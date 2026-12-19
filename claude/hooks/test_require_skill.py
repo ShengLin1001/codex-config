@@ -259,12 +259,16 @@ code, err = run_hook("Bash", "", "s29d",
 assert code == 0, (code, err)
 print("✅ p-daily-memory-hygiene 仅拦 sidecar.json/scan_recent_sessions.py 写入，放行 latest-hygiene.md 与定时扫描")
 
-# 27. p-md2word：写含 from docx/import docx 的 .py 脚本命中；from pptx 不误拦 p-md2word
+# 27. p-md2word：写含 from docx/import docx 的 .py 脚本及 md2word/pandoc-docx 命令命中；from pptx 不误拦 p-md2word
 code, err = run_hook("Write", "F:/x/export_ms.py", "s30a", content="from docx import Document\n")
 assert code == 2 and "p-md2word" in err and "p-code-style" in err, (code, err)
 code, err = run_hook("Write", "F:/x/draw_slide.py", "s30b", content="from pptx import Presentation\n")
 assert code == 2 and "p-md2word" not in err, (code, err)
-print("✅ p-md2word 命中 from docx 脚本，from pptx 不误拦")
+code, err = run_hook("Bash", "", "s30c", command="python scripts/md2word_manuscript.py -input a.md -output b.docx")
+assert code == 2 and "p-md2word" in err, (code, err)
+code, err = run_hook("Bash", "", "s30d", command="pandoc paper.md -o paper.docx")
+assert code == 2 and "p-md2word" in err, (code, err)
+print("✅ p-md2word 命中 from docx 脚本与 md2word/pandoc-docx 命令，from pptx 不误拦")
 
 print("🎉 27/27 通过")
 ### to here

@@ -39,6 +39,7 @@
     "p-git-commit": ["*git commit*", "*git -C * commit*"],
     "p-article-latex": ["*xelatex*", "*pdflatex*", "*lualatex*", "*latexmk*"],
     "officecli": ["*.docx*", "*.pptx*", "*.xlsx*", "*from pptx*", "*import pptx*", "*from docx*", "*import docx*", "*openpyxl*"],
+    "p-md2word": ["*md2word*", "*pandoc*.docx*"],
     "p-android-phone": ["*adb *", "*adb.exe*"],
     "p-hpc-workflow": ["*ssh *", "*ssh.exe*", "*scp *", "*rsync *", "*sbatch*", "*salloc*", "*pei_slurm_*", "*pei_vasp_*", "*pei_lmp_*", "*nnp-train*", "*nnp-scaling*"]
   },

@@ -115,7 +115,7 @@ DICT_FORBIDDEN_UNI_SUBSUP = {
 RE_INLINE_TOKEN = re.compile(
     r"(<br\s*/?>|"
     r"<a\s+href=\"(https?://[^\"]+)\">.*?</a>|"
-    r"<span\s+style=\"color:(#[0-9A-Fa-f]{6})\">|"
+    r"<span\s+style=\"color:(#[0-9A-Fa-f]{6}|[A-Za-z]+)\">|"
     r"</span>|"
     r"<u>|</u>|"
     r"<i>|</i>|"
@@ -148,6 +148,7 @@ RE_PLAIN_UPRIGHT_MATH = re.compile(
     r"^(?:[\(\[]\d{3,4}[\)\]]|\\mathrm\{[A-Za-z]+\}|\\text\{[A-Za-z]+\})$"
 )
 RE_TRAILING_ANGSTROM = re.compile(r"^(.*?)\\text\{\s*(?:\\AA|\u00c5)\s*\}$")
+RE_TEX_COLOR_WRAP = re.compile(r"^\\(?:textcolor|color)\{([^}]+)\}\{(.+)\}$", flags=re.S)
 RE_DIGITS_ONLY = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 
 # Descriptive/proper-noun single-letter subscripts that must be upright per IUPAC/IUPAP physics typography
@@ -163,6 +164,43 @@ def fail(msg: str) -> None:
     """Print standardized error message and abort."""
     print(f"❌ ERROR: {msg}")
     raise SystemExit(1)
+
+
+def strip_math_color_wrapper(latex_expr: str) -> tuple[str, str | None]:
+    """Peel outer \\color{...}{...} or \\textcolor{...}{...} wrappers (e.g. Obsidian red/blue math)."""
+    s = latex_expr.strip()
+    color_spec: str | None = None
+    while True:
+        m = RE_TEX_COLOR_WRAP.match(s)
+        if not m:
+            break
+        if color_spec is None:
+            color_spec = m.group(1).strip()
+        s = m.group(2).strip()
+    return s, color_spec
+
+
+def resolve_tex_color(
+    color_spec: str | None,
+    fallback: RGBColor,
+    keep_diff_red: bool = False,
+    is_closing_line: bool = False,
+) -> RGBColor:
+    """Map a LaTeX color spec (#D93025, blue, etc.) to an RGBColor honoring keep_diff_red."""
+    if not color_spec:
+        return fallback
+    low = color_spec.strip().lower()
+    if low in ("#d93025", "red"):
+        if is_closing_line:
+            return RGB_RED_CLOSING
+        return RGB_RED_DIFF if keep_diff_red else fallback
+    if low in ("#0070c0", "blue"):
+        return RGB_BLUE_QUOTE
+    if low == "#2f5496":
+        return RGB_REVIEWER
+    if re.match(r"^#[0-9a-f]{6}$", low):
+        return RGBColor(int(low[1:3], 16), int(low[3:5], 16), int(low[5:7], 16))
+    return fallback
 
 
 def is_plain_body_math(latex_expr: str) -> bool:
@@ -899,8 +937,11 @@ def style_omml_element(
         cleaned = mt.text.replace("\u27c2", "\u22a5").replace("\u200b", "").replace("\u2061", "").replace("\u2062", "")
         if cleaned == "":
             parent = mr.getparent()
-            if parent is not None:
+            # Keep parent container non-empty (e.g. <m:e>/<m:sub>) so OOXML schema never breaks
+            if parent is not None and len(parent) > 1:
                 parent.remove(mr)
+            else:
+                mt.text = ""
             continue
         if "\u2001" in cleaned or "\u2005" in cleaned:
             cleaned = cleaned.replace("\u2001", "  ").replace("\u2005", " ")
@@ -977,9 +1018,12 @@ def append_display_equation(
     latex_expr: str,
     dict_omml: dict[tuple[str, bool], etree._Element],
     color: RGBColor = RGB_BLACK,
+    keep_diff_red: bool = False,
 ) -> None:
     """Append a centered display equation (<m:oMathPara>) with SINGLE line spacing so tall stacks never clip."""
-    key = (latex_expr.strip(), True)
+    expr_clean, col_spec = strip_math_color_wrapper(latex_expr)
+    eq_col = resolve_tex_color(col_spec, fallback=color, keep_diff_red=keep_diff_red)
+    key = (expr_clean.strip(), True)
     if key not in dict_omml:
         fail(f"Display formula missing from batch OMML cache: $${key[0]}$$")
     para = doc.add_paragraph()
@@ -991,7 +1035,7 @@ def append_display_equation(
         space_after_pt=6.0,
     )
     om_para = etree.Element(f"{{{MATH_NS}}}oMathPara")
-    om = style_omml_element(dict_omml[key], latex_expr=key[0], color=color, underline=False)
+    om = style_omml_element(dict_omml[key], latex_expr=key[0], color=eq_col, underline=False)
     om_para.append(om)
     para._p.append(om_para)
 
@@ -1049,22 +1093,14 @@ def append_rich_text(
                     underline=True,
                 )
         elif tok.startswith("<span"):
-            hex_col = match.group(3).upper()
-            if hex_col == "#D93025":
-                if is_closing_line:
-                    lcolor_stack.append(RGB_RED_CLOSING)
-                elif keep_diff_red:
-                    lcolor_stack.append(RGB_RED_DIFF)
-                else:
-                    lcolor_stack.append(lcolor_stack[-1])
-            elif hex_col == "#2F5496":
-                lcolor_stack.append(RGB_REVIEWER)
-            elif hex_col == "#0070C0":
-                lcolor_stack.append(RGB_BLUE_QUOTE)
-            else:
-                lcolor_stack.append(
-                    RGBColor(int(hex_col[1:3], 16), int(hex_col[3:5], 16), int(hex_col[5:7], 16))
+            lcolor_stack.append(
+                resolve_tex_color(
+                    match.group(3),
+                    fallback=lcolor_stack[-1],
+                    keep_diff_red=keep_diff_red,
+                    is_closing_line=is_closing_line,
                 )
+            )
         elif tok == "</span>":
             if len(lcolor_stack) > 1:
                 lcolor_stack.pop()
@@ -1098,30 +1134,36 @@ def append_rich_text(
             if trail:
                 emit_safe_text(para, trail, color=lcolor_stack[-1], bold=bold, italic=italic, underline=underline)
         elif tok.startswith("$") and tok.endswith("$"):
-            inner_tex = tok[1:-1]
-            if is_plain_body_math(inner_tex):
+            inner_clean, col_spec = strip_math_color_wrapper(tok[1:-1])
+            math_col = resolve_tex_color(
+                col_spec,
+                fallback=lcolor_stack[-1],
+                keep_diff_red=keep_diff_red,
+                is_closing_line=is_closing_line,
+            )
+            if is_plain_body_math(inner_clean):
                 emit_plain_body_math(
                     para,
-                    inner_tex,
-                    color=lcolor_stack[-1],
+                    inner_clean,
+                    color=math_col,
                     bold=bold,
                     italic=italic,
                     underline=underline,
                 )
             else:
-                math_part, tail_unit = split_trailing_angstrom(inner_tex)
+                math_part, tail_unit = split_trailing_angstrom(inner_clean)
                 append_math_to_paragraph(
                     para,
                     math_part,
                     dict_omml=dict_omml,
-                    color=lcolor_stack[-1],
+                    color=math_col,
                     underline=underline,
                 )
                 if tail_unit:
                     emit_safe_text(
                         para,
                         tail_unit,
-                        color=lcolor_stack[-1],
+                        color=math_col,
                         bold=bold,
                         italic=italic,
                         underline=underline,
@@ -1278,12 +1320,13 @@ def collect_all_formulas(
             return
         m_disp = RE_DISPLAY_MATH.match(txt.strip())
         if m_disp:
-            lformula.append((m_disp.group(1), True))
+            expr_clean, _ = strip_math_color_wrapper(m_disp.group(1))
+            lformula.append((expr_clean, True))
             return
         for m in RE_INLINE_MATH.finditer(txt):
-            expr = m.group(1)
-            if not is_plain_body_math(expr):
-                math_part, _ = split_trailing_angstrom(expr)
+            expr_clean, _ = strip_math_color_wrapper(m.group(1))
+            if not is_plain_body_math(expr_clean):
+                math_part, _ = split_trailing_angstrom(expr_clean)
                 lformula.append((math_part, False))
 
     if not skip_cover:
@@ -1546,7 +1589,7 @@ def build_word_rl(
 
                 m_disp = RE_DISPLAY_MATH.match(blk.strip())
                 if m_disp:
-                    append_display_equation(doc, m_disp.group(1), dict_omml=dict_omml)
+                    append_display_equation(doc, m_disp.group(1), dict_omml=dict_omml, keep_diff_red=keep_diff_red)
                     continue
 
                 m_img = re.match(r"^!\[([^\]]+)\]\(([^)]+)\)$", blk)

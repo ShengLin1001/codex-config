@@ -27,7 +27,7 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 | 文档类型 | 固定行距 | 修订标色 | 关键节点分页 |
 |---|---|---|---|
 | **Response Letter** | **`24.0 pt`** | 蓝字正文引文 + 红字下划线收尾句 | 除首个外每个 `Reviewer #N` 前分页 |
-| **Manuscript（审改稿）** | **`21.0 pt`**（接近单倍，且安全包住 `b_{30°}/b_{90°}` 等行内 OLE 不裁切；首页纯文本 Abstract/Keywords 可用 `16.5 pt` 防 Keywords 掉第 2 页） | 黑字 + **黄底高亮**（`<w:highlight w:val="yellow"/>`，含公式内 `<w:rPr>`） | `1. Introduction`、`Table`、`Figures` 与每张独立图、`References` 前强制分页 |
+| **Manuscript（审改稿）** | **`21.0 pt`**（接近单倍，且安全包住 `b_{30°}/b_{90°}` 等行内 OLE 不裁切；首页纯文本 Abstract/Keywords 可用 `16.5 pt` 防 Keywords 掉第 2 页） | 黑字 + **黄底高亮**（`<w:highlight w:val="yellow"/>`；注：VisualTeX 转 MathType OLE 会重建 `<w:r><w:object>` 并剥离 OMML 内 `<w:highlight>`，正文保持黄底、OLE 为白底 WMF 不影响审读） | `1. Introduction`、`Table`、`Figures` 与每张独立图、`References` 前强制分页 |
 
   - 导出正文审改稿后，必须以 `check_word_rl.py` 实测 `ole_exact_clip == 0` 并抽检 PDF 页面，确认 `b_{30°}`/`b_{90°}` 与带上划线公式无顶部/底部裁切（绝不盲目套用 `16.3 pt` 压裁公式）。
 
@@ -47,7 +47,7 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 | 括号引用文献超链接 | `<w:hyperlink>` | TNR `12 pt` | 蓝 **`#0070C0`** | **单下划线**（保留期刊名斜体） | 指向核验过的真实 `https://doi.org/...` 或官网 URL |
 
 - **清理 `Heading 1/2/3` 主题属性**：必须剥离 `styles.xml` 中 `Heading 1/2/3` 的 `asciiTheme`/`themeColor` 并覆写为 `Times New Roman 12 pt` 与对应颜色，外观与普通段/图注完全一致，不冒出 Calibri 大蓝字。
-- **去审阅标红原则**：Markdown 审阅草稿中用 `<span style="color:#D93025">` 标出的单轮临时 diff 红字，导出干净 Word 时默认还原黑字（加 `-keep_diff_red` 才保留）；仅 `<u><span style="color:#D93025">...</span></u>` 独立行改稿收尾句始终输出为 `#FF0000` 红字加下划线。
+- **去审阅标红原则**：Markdown 审阅草稿中用 `<span style="color:#D93025">` 或公式内 `$\color{#D93025}{...}$` 标出的单轮临时 diff 红字，导出干净 Word 时默认剥离并还原黑字（加 `-keep_diff_red` 才保留）；仅 `<u><span style="color:#D93025">...</span></u>` 独立行改稿收尾句始终输出为 `#FF0000` 红字加下划线。
 
 ### 3. 公式规范（纯数字分流 + 正斜体纪律 + VisualTeX MathType OLE 兼容）
 - **纯标量/纯单位回正文 TNR，不进公式框**：`$7.2$`、`$-3.3\%$`、`$0.297\text{ nm}$`、`$187.4\text{ mJ/m}^2$`、`$30^\circ$`、`$(111)$`、`$[0001]$`、`$\mathrm{ICOBI}$` 等不含数学变量的纯数字、单位与无上划线晶面指数，直接用 **Times New Roman + 原生 `<w:vertAlign>`** 输出（严禁 `<w:position>` 位置偏移假上下标与 Unicode 假上下标 `²³₀₁`），避免把普通数字变成多余的 OLE 框。
@@ -78,7 +78,7 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 ## 标准转换、VisualTeX 批量转 MathType 与验收命令
 
 ```bash
-# 1. 生成带样式级固定行距、三级导航大纲（Reviewer/Question/Fig）、DOI 超链接、300 dpi 4:4:4 JPEG 控体积插图与 MathType 兼容 OMML 的 Word
+# 1a. 回复信（Response Letter）：24.0 pt 固定行距 + 三级导航大纲 + DOI 超链接 + 300 dpi 4:4:4 JPEG
 python <本 skill 目录>/scripts/md2word_rl.py \
   -input path/to/Response_Letter.md \
   -output path/to/Response_Letter.docx \
@@ -88,6 +88,13 @@ python <本 skill 目录>/scripts/md2word_rl.py \
   -line_spacing_pt 24.0 \
   -img_dpi 300 -img_codec jpeg -img_quality 85 \
   -ref_links path/to/ref_links.json
+
+# 1b. 论文正文（Manuscript）：21.0 pt 紧凑固定行距 + AM 2026 黄底高亮 + 关键节点分页 + 300 dpi 4:4:4 JPEG
+python <本 skill 目录>/scripts/md2word_manuscript.py \
+  -input path/to/manuscript.md \
+  -output path/to/manuscript_revised.docx \
+  -highlight_mode yellow -line_spacing_pt 21.0 \
+  -img_dpi 300 -img_codec jpeg -img_quality 85
 
 # 2. OOXML 自动硬校验（含固定行距样式、插图防裁切、H1/H2/H3、超链接解析、0 <w:position>、0 无效 OMML）
 python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Letter.docx

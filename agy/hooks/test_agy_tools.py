@@ -233,13 +233,21 @@ def check_skill_gate():
         )
         assert r_hyg_cmd == {}, r_hyg_cmd
 
-        # 10. p-md2word：写含 from docx 的 .py 脚本必须同时命中 p-md2word 与 officecli/p-code-style
+        # 10. p-md2word：写含 from docx 的 .py 脚本及 md2word/pandoc-docx 命令必须命中 p-md2word
         r_docx_py = rsg.check_tool_call(
             {"conversationId": "conv-10a", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
              "toolCall": {"name": "write_file", "args": {"Path": "md2word_ms.py", "Content": "from docx import Document\n"}}},
             path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
         )
         assert r_docx_py.get("decision") == "deny" and "p-md2word" in r_docx_py.get("reason", "") and "officecli" in r_docx_py.get("reason", ""), r_docx_py
+
+        for idx, cmd in enumerate(["python scripts/md2word_rl.py -input rl.md -output rl.docx", "pandoc ms.md -o ms.docx"]):
+            r_docx_cmd = rsg.check_tool_call(
+                {"conversationId": f"conv-10-cmd-{idx}", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+                 "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}},
+                path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+            )
+            assert r_docx_cmd.get("decision") == "deny" and "p-md2word" in r_docx_cmd.get("reason", ""), (cmd, r_docx_cmd)
 
     print("✅ require_skill_agy 全部 10 项逻辑、内容门禁与压缩重置断言通过")
 
