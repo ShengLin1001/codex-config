@@ -18,7 +18,7 @@ description: "Use ONLY when the user asks to audit, reflect on, or distill reusa
   1. 运行本 skill 目录下的只读脚本 `scripts/dump_session_evidence.py`（输出至会话 `scratch/` 或系统临时目录，绝不污染业务仓库）。
      - Antigravity 自动读 `ANTIGRAVITY_ROOT_CONVERSATION_ID` / `ANTIGRAVITY_CONVERSATION_ID` 与 `ANTIGRAVITY_APP_DATA_DIR`，一次拉齐：压缩驱逐与工具报错时间线、无损 `U+A`（保留 `<USER_REQUEST>` 前的 UI 文件/图片批注与 `@[Quote]`）、`annotations/<cid>.pbtxt` 指向的 `/btw` 旁路、附挂子代理汇报与已读规则、时间窗 `git log` 行内批注全文摘录。支持 `-cid id1,id2` 串查交接链。
      - Claude Code / Codex：显式传 `-transcript <path>` 走轻量解析，未传时优雅降级为当前上下文 + `git log` + `deja`，并在报告明示“本端无持久化 `/btw` 日志”。
-  2. 支持子代理的端，派 **1 只只读 `research` 子代理**只读证据包与相关规则/上游 Skill 做冷眼独立提炼（剥离主会话自我辩护惯性）；不支持的端由主会话逐条对照证据包核查。
+  2. 支持子代理的端，**主会话不读大包**，派 **1 只只读 `research` 子代理**通读证据包与相关规则/上游 Skill 做冷眼高召回提炼；主会话收初稿后负责**审阅补漏（补近期未落盘口头约定）、现盘核验去重与调准落点**，**严禁无硬证据（现盘行号或提交哈希）静默否决子代理标出的反复犯错/防线升级项**——凡建议不加的条目须附证据列入「丢弃/已解决」栏交用户裁决（不支持子代理的端由主会话逐条对照证据包核查）。
   3. 证据包列出触达过的特殊文件（`.docx`/`.pptx`/`.pdf`/`inbox.md` 等）且与痛点相关时，按需定向补读。
 
 ## 2. 四类根因诊断与防线升级（禁止无脑加规则）
@@ -32,7 +32,7 @@ description: "Use ONLY when the user asks to audit, reflect on, or distill reusa
 
 ## 3. 单表五路审批 → 闭环落盘
 
-1. 输出单张紧凑编号表：
+1. 输出单张紧凑编号表（深路径显式标出来源：**子代理提炼** / **主会话补漏** / **建议丢弃或已解决[附证据]**）：
    `编号 | 现象与原文/批注证据 | 复发与根因 (R1–R4) | 拟落点 | 精确改法（含删旧/配对项）`
 2. 五路分流与硬红线：
    - **丢弃**：一次性任务细节或已解决的偶发操作（显式列出不记理由，防规则膨胀）。
