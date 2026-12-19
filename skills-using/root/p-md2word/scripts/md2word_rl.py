@@ -17,8 +17,11 @@ Design rules:
           stay in body Times New Roman with native <w:vertAlign> (NEVER <w:position> or Unicode ²).
         * All real math expressions ($...$ / $$...$$) are batch-converted via Pandoc texmath into
           schema-valid Word OMML (<m:oMath>) with upright descriptive subscripts (E_F -> E_{\\mathrm{F}}),
-          explicit upright digit runs (<m:sty m:val="p"/>), and all 4 VisualTeX MathType MTEF fixes
-          (preserve U+203E overbar, U+27C2 -> U+22A5 perp, peel trailing \\text{ \\AA} to TNR, U+2013 -> -).
+          explicit upright digit runs (<m:sty m:val="p"/>), and VisualTeX MathType MTEF fixes
+          (preserve U+203E overbar, U+27C2 -> U+22A5 perp, peel trailing \\text{ \\AA} to TNR, U+2013 -> -,
+          strip U+200B/U+2061/U+2062 zero-width chars, convert U+2001/U+2005 quad spaces to <m:nor/>).
+    - Compact figure embedding: resamples inline figures to real print width x dpi (default 300 dpi)
+      using 4:4:4 JPEG (subsampling=0, quality=85) or lossless PNG, keeping typical deliverables ~3 MB.
     - Clickable DOI/URL hyperlinks: supports Markdown [text](url), bare URLs, and optional
       -ref_links JSON mapping so parenthetical citations & Ref. [N] become native <w:hyperlink> links.
     - All inline images enforce keep_with_next=True so figures and captions never split across pages.
@@ -37,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import io
 import json
 import re
 import shutil
@@ -47,6 +51,7 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
+Image.MAX_IMAGE_PIXELS = None
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -66,6 +71,9 @@ FIRST_LINE_INDENT_CM = 0.85  # ~480 twips (2 characters at 12 pt)
 DEFAULT_FIXED_LINE_PT = 24.0  # Exact line spacing preventing uneven MathType/OMML row heights
 MAX_IMG_W_CM = 14.5
 MAX_IMG_H_CM = 18.8
+DEFAULT_IMG_DPI = 300
+DEFAULT_IMG_CODEC = "jpeg"
+DEFAULT_IMG_QUALITY = 85
 
 RGB_BLACK = RGBColor(0x00, 0x00, 0x00)
 RGB_REVIEWER = RGBColor(0x2F, 0x54, 0x96)
@@ -880,10 +888,33 @@ def style_omml_element(
 
     # 1. Keep Pandoc's U+203E overline on <m:accPr><m:chr> (VisualTeX MathType MTEF maps U+203E/U+00AF
     #    to native TemplateOverbar, whereas U+0304 turns into a missing-glyph replacement diamond).
-    #    Also map Pandoc's U+27C2 (⟂) to standard U+22A5 (⊥) recognized by MathType's Symbol font.
-    for mt in om.findall(f".//{{{MATH_NS}}}t"):
-        if mt.text and "\u27c2" in mt.text:
-            mt.text = mt.text.replace("\u27c2", "\u22a5")
+    #    Map Pandoc's U+27C2 (⟂) to standard U+22A5 (⊥) recognized by MathType's Symbol font.
+    #    Strip MTEF-unsafe zero-width chars (e.g. U+200B emitted by Pandoc for \!) that turn into
+    #    black-diamond '?' in MathType, and convert U+2001/U+2005 quad spaces into <m:nor/> text spaces.
+    xml_space_attr = "{http://www.w3.org/XML/1998/namespace}space"
+    for mr in list(om.findall(f".//{{{MATH_NS}}}r")):
+        mt = mr.find(f"{{{MATH_NS}}}t")
+        if mt is None or not mt.text:
+            continue
+        cleaned = mt.text.replace("\u27c2", "\u22a5").replace("\u200b", "").replace("\u2061", "").replace("\u2062", "")
+        if cleaned == "":
+            parent = mr.getparent()
+            if parent is not None:
+                parent.remove(mr)
+            continue
+        if "\u2001" in cleaned or "\u2005" in cleaned:
+            cleaned = cleaned.replace("\u2001", "  ").replace("\u2005", " ")
+            mrpr = mr.find(f"{{{MATH_NS}}}rPr")
+            if mrpr is None:
+                mrpr = etree.Element(f"{{{MATH_NS}}}rPr")
+                mr.insert(0, mrpr)
+            if mrpr.find(f"{{{MATH_NS}}}nor") is None:
+                mrpr.insert(0, etree.Element(f"{{{MATH_NS}}}nor"))
+            sty_old = mrpr.find(f"{{{MATH_NS}}}sty")
+            if sty_old is not None:
+                mrpr.remove(sty_old)
+            mt.set(xml_space_attr, "preserve")
+        mt.text = cleaned
 
     # 2. Fix Pandoc's <m:nor/>+<m:sty/> schema conflict, restore upright bold for \mathbf{},
     #    and explicitly mark pure-digit runs upright (<m:sty m:val="p"/>) so digits never italicize.
@@ -1272,7 +1303,50 @@ def collect_all_formulas(
     return lformula
 
 
-def add_inline_figure(doc: Document, path_img: Path) -> None:
+def prepare_image_stream(
+    path_img: Path,
+    target_w_cm: float,
+    img_dpi: int = DEFAULT_IMG_DPI,
+    img_codec: str = DEFAULT_IMG_CODEC,
+    img_quality: int = DEFAULT_IMG_QUALITY,
+) -> Path | io.BytesIO:
+    """Resample image to real print width x dpi and encode as 4:4:4 JPEG or lossless PNG."""
+    with Image.open(path_img) as im:
+        w_px, h_px = im.size
+        width_inch = target_w_cm / 2.54
+        dpi_val = img_dpi if img_dpi > 0 else 300
+        nw = min(w_px, max(1, round(width_inch * img_dpi))) if img_dpi > 0 else w_px
+        nh = round(h_px * nw / w_px) if nw < w_px else h_px
+        if (nw >= w_px) and (img_codec != "jpeg"):
+            return path_img
+
+        im_s = im.resize((nw, nh), Image.Resampling.LANCZOS) if nw < w_px else im
+        if im_s.mode in ("RGBA", "LA") or (im_s.mode == "P" and "transparency" in im_s.info):
+            bg = Image.new("RGB", im_s.size, (255, 255, 255))
+            im_rgba = im_s.convert("RGBA")
+            bg.paste(im_rgba, mask=im_rgba.split()[-1])
+            im_out = bg
+        else:
+            im_out = im_s.convert("RGB")
+        buf = io.BytesIO()
+        if img_codec == "jpeg":
+            # 4:4:4 (subsampling=0) avoids chroma blur on thin colored curves and axis ticks
+            im_out.save(
+                buf, format="JPEG", quality=img_quality, subsampling=0, dpi=(dpi_val, dpi_val), optimize=True
+            )
+        else:
+            im_out.save(buf, format="PNG", optimize=True, dpi=(dpi_val, dpi_val))
+        buf.seek(0)
+        return buf
+
+
+def add_inline_figure(
+    doc: Document,
+    path_img: Path,
+    img_dpi: int = DEFAULT_IMG_DPI,
+    img_codec: str = DEFAULT_IMG_CODEC,
+    img_quality: int = DEFAULT_IMG_QUALITY,
+) -> None:
     """Insert a centered inline figure with single/auto spacing (never clipped!) and keep_with_next."""
     if not path_img.exists():
         fail(f"Image not found: {path_img}")
@@ -1288,6 +1362,10 @@ def add_inline_figure(doc: Document, path_img: Path) -> None:
         target_h_cm = MAX_IMG_H_CM
         target_w_cm = target_h_cm * aspect
 
+    img_stream = prepare_image_stream(
+        path_img, target_w_cm=target_w_cm, img_dpi=img_dpi, img_codec=img_codec, img_quality=img_quality
+    )
+
     para = doc.add_paragraph()
     configure_paragraph(
         para,
@@ -1299,7 +1377,7 @@ def add_inline_figure(doc: Document, path_img: Path) -> None:
         keep_with_next=True,
     )
     run = para.add_run()
-    run.add_picture(str(path_img), width=Cm(target_w_cm))
+    run.add_picture(img_stream if isinstance(img_stream, io.BytesIO) else str(img_stream), width=Cm(target_w_cm))
 
 
 def add_reviewer_quote_paragraphs(
@@ -1350,6 +1428,9 @@ def build_word_rl(
     fixed_line_pt: float = DEFAULT_FIXED_LINE_PT,
     path_ref_links: Path | None = None,
     custom_title: str | None = None,
+    img_dpi: int = DEFAULT_IMG_DPI,
+    img_codec: str = DEFAULT_IMG_CODEC,
+    img_quality: int = DEFAULT_IMG_QUALITY,
 ) -> dict[str, Any]:
     """Build the formatted .docx Response Letter and return summary metrics."""
     dict_parsed = parse_markdown_rl(path_md)
@@ -1471,7 +1552,9 @@ def build_word_rl(
                 m_img = re.match(r"^!\[([^\]]+)\]\(([^)]+)\)$", blk)
                 if m_img:
                     path_img = (path_md.parent / m_img.group(2)).resolve()
-                    add_inline_figure(doc, path_img)
+                    add_inline_figure(
+                        doc, path_img, img_dpi=img_dpi, img_codec=img_codec, img_quality=img_quality
+                    )
                     n_images += 1
                     continue
 
@@ -1616,6 +1699,24 @@ def parse_args() -> argparse.Namespace:
         help="Optional JSON mapping file for Ref. [N] and parenthetical citation DOI/URL hyperlinks.",
     )
     parser.add_argument("-title", default="", help="Optional custom document title.")
+    parser.add_argument(
+        "-img_dpi",
+        type=int,
+        default=DEFAULT_IMG_DPI,
+        help=f"Resample embedded figures to real print width x dpi (0 = keep original; default: {DEFAULT_IMG_DPI}).",
+    )
+    parser.add_argument(
+        "-img_codec",
+        choices=["jpeg", "png"],
+        default=DEFAULT_IMG_CODEC,
+        help=f"Embedded figure codec: jpeg (4:4:4 subsampling=0, compact ~3 MB) or png (lossless; default: {DEFAULT_IMG_CODEC}).",
+    )
+    parser.add_argument(
+        "-img_quality",
+        type=int,
+        default=DEFAULT_IMG_QUALITY,
+        help=f"JPEG quality when -img_codec jpeg (1-100; default: {DEFAULT_IMG_QUALITY}).",
+    )
     return parser.parse_args()
 
 
@@ -1628,6 +1729,10 @@ def main() -> None:
         fail(f"Input Markdown not found: {path_in}")
     if args.line_spacing_pt <= 0:
         fail(f"-line_spacing_pt must be positive, got {args.line_spacing_pt}")
+    if args.img_dpi < 0:
+        fail(f"-img_dpi must be non-negative, got {args.img_dpi}")
+    if not (1 <= args.img_quality <= 100):
+        fail(f"-img_quality must be in [1, 100], got {args.img_quality}")
     path_ref = Path(args.ref_links).resolve() if args.ref_links.strip() else None
     ### to here
 
@@ -1640,6 +1745,10 @@ def main() -> None:
     print(f"📁 Input : {path_in}")
     print(f"📁 Output: {path_out}")
     print(f"📍 Fixed line spacing: exact {args.line_spacing_pt:.1f} pt (styles + prose + captions; images=single)")
+    print(
+        f"📍 Figure compression: dpi={args.img_dpi} (0=original), codec={args.img_codec}"
+        + (f" (4:4:4 q={args.img_quality})" if args.img_codec == "jpeg" else " (lossless)")
+    )
     if set_include is not None:
         print(f"📍 Included Responses: {sorted(set_include)} (all other questions keep verbatim prompt + blank Response)")
     if args.blank_closing_tail:
@@ -1660,6 +1769,9 @@ def main() -> None:
         fixed_line_pt=args.line_spacing_pt,
         path_ref_links=path_ref,
         custom_title=args.title or None,
+        img_dpi=args.img_dpi,
+        img_codec=args.img_codec,
+        img_quality=args.img_quality,
     )
     print(
         f"🎉 Done: {dict_res['reviewers']} reviewers (H1), "

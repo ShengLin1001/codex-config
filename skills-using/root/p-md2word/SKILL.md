@@ -1,6 +1,6 @@
 ---
 name: p-md2word
-description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebuttal, or academic manuscript into a Word (.docx) document for PJ, or tuning Word typography, fixed line spacing, native subscripts/superscripts, LaTeX/OMML/VisualTeX MathType formulas, Navigation Pane headings (Reviewer/Question/Figure/Table), DOI reference hyperlinks, and figure layout. Do NOT generate or reformat an academic .docx from Markdown without loading this skill first. 触发：md 转 word、生成 word 版、导出 docx、审稿回复 word、response letter word、word 排版、word 固定行距、word 公式、word 导航栏标题、word 上下标、word 超链接、VisualTeX、p-md2word。"
+description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebuttal, or academic manuscript into a Word (.docx) document for PJ, or tuning Word typography, fixed line spacing, native subscripts/superscripts, LaTeX/OMML/VisualTeX MathType formulas, Navigation Pane headings (Reviewer/Question/Figure/Table), DOI reference hyperlinks, and figure layout/compression. Do NOT generate or reformat an academic .docx from Markdown without loading this skill first. 触发：md 转 word、生成 word 版、导出 docx、审稿回复 word、response letter word、word 排版、word 固定行距、word 公式、word 导航栏标题、word 上下标、word 超链接、VisualTeX、word 压缩、p-md2word。"
 ---
 
 # P MD2Word
@@ -48,26 +48,29 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
     - 专有名词/描述性文字下标与数字必须**正体**（如 $E_{\mathrm{F}}$ 费米能、$C_{\mathrm{s}}$ 球差系数、$E_{\mathrm{Barrier}}$、$\gamma_{\mathrm{usf}}$、$\Delta E_0^{\mathrm{H-F}}$、$\mathbf{b}_{30^\circ}$ 中的 `30°` 与 `90°`）；
     - 仅运行数学指标/坐标轴用*斜体*（如 $d_i^{\min}$ 中的 $i$、$\varepsilon_{xx}/\varepsilon_{yy}/\varepsilon_{xy}$ 中的 $x, y$）。
     - **禁止把图注外层加粗 `<w:b/>` 注入 OMML `<w:rPr>`，且必须给纯数字 `<m:r>` 显式加 `<m:sty m:val="p"/>`**：否则 VisualTeX 转 MathType MTEF 时会把加粗图注中的 `b_{30°}`/`b_{90°}` 数字误转为斜体。
-  - **Pandoc + VisualTeX MathType OLE（`Equation.DSMT4`）五项必做兼容规则**：
+  - **Pandoc + VisualTeX MathType OLE（`Equation.DSMT4`）七项必做兼容规则**：
     1. **修补 Pandoc schema 违规**：删除与 `<m:nor/>` 共存的 `<m:sty>`（否则 `officecli validate` 报错）。
     2. **保留 `U+203E` 上划线**：`<m:accPr><m:chr m:val="‾"/>` 必须保持 `U+203E`（或 `U+00AF`），**绝不**改为 `U+0304`；VisualTeX `MathTypeMtefTemplates.cs` 仅把 `U+203E/U+00AF` 映射为 MathType 原生 `TemplateOverbar`，`U+0304` 会变黑菱形问号。
     3. **垂直号 `U+27C2` → `U+22A5`**：Pandoc 对 `\perp` 输出 `U+27C2`（`⟂`），MathType 8-bit `Symbol` 字体只认 `U+22A5`（`⊥`），必须替换。
     4. **公式末尾 `\text{ \AA}` 剥离到正文 TNR**：MathType 8-bit 文本编码无法直接映射公式内的 `Å`（`U+00C5`）会变 `?`，自动剥离为公式后紧跟的 TNR `" Å"`。
     5. **公式内 `–`（`U+2013`）转 ASCII `-`**：防止 `1\text{–}10\,b^3`、`2.30\text{–}2.80` 在 MathType MTEF 中变 `?`。
     6. **正体粗体 `\mathbf`**：源码含 `\mathbf` 且不含 `\boldsymbol`/`\bm` 时将 Pandoc 的 `bi` 修正为 `b`。
+    7. **剥离零宽不可见符与转换公式空格**：Pandoc 将 `\!` 转为 `U+200B`，经 VisualTeX 转 MathType MTEF 会变黑菱形问号 `◆`（且 PDF 文本层扫不出）；必须剥离 `U+200B`/`U+2061`/`U+2062`，并将 `\qquad`/`\ `（`U+2001`/`U+2005`）转为 `<m:nor/>` + `xml:space="preserve"` 空格。
 
 ### 4. 引用文献超链接（对齐 AM 2026 规范）
 - Response Letter 中括号引用的文献（包括 `Ref. [N]`、`Refs. [N, M]` 以及新补引的 `(Author et al., Journal Vol, Page, Year)`）一律插入 Word 原生可点击 `<w:hyperlink>`（蓝字 `#0070C0` + 单下划线，保留期刊名斜体），指向**经实测核验的真实 DOI (`https://doi.org/...`) 或官方页面 URL**（严禁凭记忆编造 DOI）。
 - 源 `.md` 可直接写标准 Markdown 链接 `[文本](https://doi.org/...)`，或在 `.md` 冻结不改时通过 `-ref_links <path.json>` 注入（JSON 含 `ref_numbers` 与 `citations` 两张映射表）。
 
-### 5. 插图与分页防拆
+### 5. 插图缩放、体积控制与分页防拆
 - 全部插图采用内联模式（`wp:inline`）、水平居中、单倍行距（绝不设 `exact`），图片段强制 `keep_with_next = True` 绑定紧随的 `Heading 3` 图注；多行审稿人引文内的 `<br>` 拆成独立段落。
 - 等比缩放：宽多面板图（宽高比 `>= 1.15`）铺至 `14.5 cm`，方图/纵长图按比例收窄至 `10.5–14.5 cm` 且单图高度封顶 `18.8 cm`。
+- **默认控体积重采样（成品 ≤5 MB，常规 ~3 MB）**：按插图在 Word 中的实际印刷宽度 × **`300 dpi`** 做 Lanczos 重采样，默认以 **4:4:4 JPEG（`subsampling=0`, `quality=85`, `optimize=True`）**嵌入（防 4:2:0 色度下采样糊掉细彩线与坐标轴；不改动原图 PNG）。需无损归档时传 `-img_codec png`（或 `-img_dpi 0` 保留原分辨率）。
+- **已转 MathType OLE 终稿的补压方式**：无需重跑 VisualTeX；直接从原图主 PNG 按 `wp:inline` 印刷宽重采样并原位替换 zip 内 `word/media/`，同步更新 `word/_rels/document.xml.rels` 与 `[Content_Types].xml`（严禁对已降采样图二次重压）。
 
 ## 标准转换、VisualTeX 批量转 MathType 与验收命令
 
 ```bash
-# 1. 生成带样式级固定行距、三级导航大纲（Reviewer/Question/Fig）、DOI 超链接与 MathType 兼容 OMML 的 Word
+# 1. 生成带样式级固定行距、三级导航大纲（Reviewer/Question/Fig）、DOI 超链接、300 dpi 4:4:4 JPEG 控体积插图与 MathType 兼容 OMML 的 Word
 python <本 skill 目录>/scripts/md2word_rl.py \
   -input path/to/Response_Letter.md \
   -output path/to/Response_Letter.docx \
@@ -75,6 +78,7 @@ python <本 skill 目录>/scripts/md2word_rl.py \
   -include_items R1Q1,R1Q2,R1Q5,R2Q1,R2Q2,R3Q1,R4Q1 \
   -blank_closing_tail \
   -line_spacing_pt 24.0 \
+  -img_dpi 300 -img_codec jpeg -img_quality 85 \
   -ref_links path/to/ref_links.json
 
 # 2. OOXML 自动硬校验（含固定行距样式、插图防裁切、H1/H2/H3、超链接解析、0 <w:position>、0 无效 OMML）
@@ -92,5 +96,6 @@ python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Lette
 
 - [ ] `check_word_rl.py` 15 项全通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`inline_stacked_frac = 0`、`display_eq_exact_clip = 0`、`ole_exact_clip = 0`、`soft_br_in_justify = 0`、`styles_exact_ok = True`、`images_exact_clip = 0`、`missing_keep_next = 0`、`H1/H2/H3` 完整、`bad_hyperlinks = 0`。
 - [ ] （本机装有 `officecli` 时）`officecli validate <file.docx>` 报 0 errors。
+- [ ] 成品 `.docx` 体积达标（常规审阅/送审 ≤5 MB，约 3 MB；无损归档按需切 `-img_codec png`），目检高密度多面板图与电镜/FFT 小字清晰无锯齿。
 - [ ] 如已用 VisualTeX 转 MathType OLE：全篇 PDF 文本扫描 0 异常 `?`/黑菱形，目检确认无斜体数字（如 `b_{30°}`/`b_{90°}`）、无行距忽宽忽窄、无分式/上划线裁切。
 - [ ] Word 导航栏确认三级大纲完整可跳转：`Reviewer #N (H1) → 各条 Question (H2) → 每张 Fig./Table (H3)`；所有括号引用文献可点击打开对应 DOI。
