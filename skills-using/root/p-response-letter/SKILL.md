@@ -14,6 +14,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
    - **单问首次出现即定义符号/公式**：每条回复既然独立阅读，凡该问内用到的关键符号、缩写或判据公式（如相变能差、费米能级、层错能符号等），必须在该条回复**第一次提到对应概念时**附上定义，不可拖到后文才补写，也不得默认审稿人看过其他问题。
    - **允许且鼓励定位正文修改位置**（如 `(Section 3.2, Figs. 5 and 6)`、`(Page 11, Lines 423–425)`）；讨论正文已有图时，必要时可直接裁取或自由组合正文对应子图嵌入回复信，方便审稿人就地对照。
    - **跨问同源表述直接复用**：不同问题涉及同一方法、实验设定或定义（如 GPA 流程、参数口径）时，优先直接复用 `manuscript.md` 或前问已审定的简洁短句，保持全篇口径一致，不另起炉灶重写长难句或额外堆砌未问及的细节。
+   - **文献原句直接引用范式（本组 AM 2026 标准）**：需要直接引述参考文献原句时，先用一句平实陈述点出观点，再另起完整独立句以斜体双引号原样引出并紧跟 DOI 链接（如 `“<i>...</i>” (https://doi.org/...)`），不得用 `As they noted, "..."` 夹拼长句。
 2. **说人话，禁造自创术语，不随意省略**：
    - 只使用目标稿 `manuscript.md`、本组前作已定义的术语，或领域公认词汇；优先直接复用审稿人原问中的关键词。严禁自造生硬复合黑话或口语化比喻（如“原子桥”、“倒 V 型”、“peak at”、“linked to”）。
    - 宁可保留必要限定词与变量前缀，也不要为省字省略变量名或在正文中滥用非正式 `vs.` 缩写。
@@ -29,13 +30,13 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
    - 优先用干净清爽的图展示趋势与对比，少用密密麻麻的大表格罗列数据；审稿人未要求的内部验证/敏感性汇总图不硬塞进回复信。
    - 回复信插图严格遵守 `p-plot-figure` 去 AI 痕迹硬标准（无图底灰色小字、无网格、主刻度 ≤ 7、子图 title 不加粗且字号与坐标轴相近、无花哨箭头注释框或多余底色、清爽图例；复杂多面板一律 PPT 组图导出）。
 6. **自然段推进 + 独立行红字下划线收尾句（本组 AM 范式）**：
-   - 短/中回复直接用连贯自然段推进，避免套用 `1. **粗体短语标题（括弧摘要）。**` 清单腔；遇争议不卑不亢，直接给边界与定量证据，不用机械套话。
+   - 短/中回复直接用连贯自然段推进，避免套用 `1. **粗体短语标题（括弧摘要）。**` 清单腔；遇争议不卑不亢，直接给边界与定量证据，不用机械套话。展开定量对比时，先闭合同一主角的“模拟↔实验”主线再用 `By contrast` 等对称引出对照组，不在半途中突兀插叙他组数据；单句以短句为主，避免用 `with ... and ...` 连续挂接独立事实。
    - 开场总体感谢简洁自然，不机械复述审稿人每一句夸奖，也不在总信开头塞超长数字流水账。
    - 每条涉及改稿的回复结尾**另起一段**，用本组 *Acta Mater.* 2026 惯用句式收口并精确指出稿件/SI 修改位置，如 `To comply with your suggestion, we have revised Section X (Page Y, Lines Z) to ...` 或 `To address your concern, we have added ... in Section X (Page Y, Lines Z).`（审阅与 Word 交付版中该段统一用**红色加下划线**标示；正文尚未排版前只写章节与图号，严禁编造页码行号）。**严禁在各问末尾直接粘贴大段蓝字改稿原文块**（修订稿正文已标蓝，审稿人按定位查阅即可；仅当审稿人明确要求逐字核对某句或极短单句纠错时才可例外）。
 7. **标点、去模型腔、双语同步与科学诚实（直嵌 `language.md` 硬规则）**：
    - **标点纪律**：优先逗号，其次句号，**少用分号**（中英文凡能拆句或改逗号处一律不用分号）；**不用破折号**（`—`、`–`）插入解释或补充说明；**冒号尽量不用于句中引出解释或列举**（图注编号、比值、公式与标题除外）。
    - **严禁模型腔词汇（按词形严格生效）**：英文禁用 `delve, underscore, showcase, leverage, harness, foster, bolster, catalyze, unearth, illuminate, navigate, scrutinize, transcend, boast, embark, grapple, juxtapose, encompass, emphasize`；`intricate, meticulous, pivotal, nuanced, multifaceted, groundbreaking, innovative, transformative, invaluable, commendable, renowned, exhaustive, actionable`；`additionally, notably, seamlessly, profoundly, strategically, thoughtfully, undoubtedly, accurately`；`realm, tapestry, testament, journey, milestone, ecosystem, prowess, essence, intricacy, utilization`；`shed light on, deep dive, game changer, vital role, knowledge gap`（中文同步避开对应翻译腔与空洞强调词）。
-   - 同时维护英文主稿与中文审阅净稿时，严格保持 1:1 逐段同步；每轮修改先将上一轮红字清黑，**仅将本轮新改词句标红（`#D93025`）**；例外：遇用户尚未审阅的文档或并行会话遗留红字，未经确认不得擅自清黑或转蓝。
+   - 同时维护英文主稿与中文审阅净稿时，严格保持 1:1 逐段同步；每轮修改先将上一轮红字清黑，**仅将本轮新改词句标红（`#D93025`）**；若多轮精细审阅中需同时区分合作者/原稿、前轮已核准改动与本轮新改，采用**三色分层**（原稿黑 / 前轮核准蓝 / 本轮新改红），且公式须拆出 `<span>` 改用 `$\color{...}{...}$` 防 Obsidian 露源码；例外：遇用户尚未审阅的文档或并行会话遗留红字，未经确认不得擅自清黑或转蓝。
    - 压缩篇幅与去黑话时守住证据边界，不扭曲数据或拔高动词强度；凡新增文献与因果论述须先实读 PDF 原文核验；对比实验与模拟图像须核实实空间特征与明暗极性一致，不单凭单一衍生比值宣称吻合。
 
 ## 典型回复结构（供节奏参照）
