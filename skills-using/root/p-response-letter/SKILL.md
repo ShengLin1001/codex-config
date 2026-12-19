@@ -34,7 +34,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 7. **标点、去模型腔、双语同步与科学诚实（直嵌 `language.md` 硬规则）**：
    - **标点纪律**：优先逗号，其次句号，**少用分号**（中英文凡能拆句或改逗号处一律不用分号）；**不用破折号**（`—`、`–`）插入解释或补充说明；**冒号尽量不用于句中引出解释或列举**（图注编号、比值、公式与标题除外）。
    - **严禁模型腔词汇（按词形严格生效）**：英文禁用 `delve, underscore, showcase, leverage, harness, foster, bolster, catalyze, unearth, illuminate, navigate, scrutinize, transcend, boast, embark, grapple, juxtapose, encompass, emphasize`；`intricate, meticulous, pivotal, nuanced, multifaceted, groundbreaking, innovative, transformative, invaluable, commendable, renowned, exhaustive, actionable`；`additionally, notably, seamlessly, profoundly, strategically, thoughtfully, undoubtedly, accurately`；`realm, tapestry, testament, journey, milestone, ecosystem, prowess, essence, intricacy, utilization`；`shed light on, deep dive, game changer, vital role, knowledge gap`（中文同步避开对应翻译腔与空洞强调词）。
-   - 同时维护英文主稿与中文审阅净稿时，严格保持 1:1 逐段同步；每轮修改先将上一轮红字清黑，**仅将本轮新改词句标红（`#D93025`）**。
+   - 同时维护英文主稿与中文审阅净稿时，严格保持 1:1 逐段同步；每轮修改先将上一轮红字清黑，**仅将本轮新改词句标红（`#D93025`）**；例外：遇用户尚未审阅的文档或并行会话遗留红字，未经确认不得擅自清黑或转蓝。
    - 压缩篇幅与去黑话时守住证据边界，不扭曲数据或拔高动词强度；凡新增文献与因果论述须先实读 PDF 原文核验；对比实验与模拟图像须核实实空间特征与明暗极性一致，不单凭单一衍生比值宣称吻合。
 
 ## 典型回复结构（供节奏参照）
@@ -48,7 +48,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 - **先定调再成文**：刚收到审稿意见、准备与导师讨论方案时，先给精简版逐条行动清单或原 PDF 精简批注，不先写长篇大论也不直接写回复信。
 - **中文审阅先行与 Obsidian 友好**：长回复先出带大纲/锚点的中文审阅 `.md`（标题+自然段，禁宽表格与表内裸 `|` 防 Obsidian 跳光标），逻辑定稿后再 1:1 同步英文主稿。
 - **批注快照与逐条核销**：项目在 Git 管理下，收到含作者行内批注（`==...==%%批注：...%%`）的文件后，**改前先提交一笔原始批注快照**再落改稿净稿；动手前先抽全量批注清单并核准所贴对象（具体图/段），禁止擅自转译批注对象，收尾逐条报告落点防漏。
-- **已审定段落与合作者原稿边界**：因数据对齐同步修改已审定回复段落时，仅改对应数值或词组，严禁顺手塞入方法细节括注；整合合作者实验段落默认保留其原结构与表述，仅补齐精确测量数据与规范引用，不代为润色改写文风。
+- **已审定段落与合作者原稿边界**：因数据对齐同步修改已审定回复段落时，仅改对应数值或词组，严禁顺手塞入方法细节括注；整合合作者实验段落默认保留其原结构与表述，仅在预留空位补齐精确测量数据与规范引用并去除有风险的对抗性表述，不代为润色改写文风、不擅自补写额外自辩段，且审阅版必须将与合作者一致的原句恢复黑字、仅我方新增/填空/改写标红（严禁整段标红）。
 - **审阅取舍与外发洁净**：吸收独立审阅（`p-reviewer`/Codex）或导师视角模拟审阅（`p-advisor-gaoyang`）意见时，主动分流——零风险硬错直接吸收，涉及合作者原句、关键取舍或违背已定口径的项交作者拍板不盲从；外发导师或期刊前清除一切 AI 过程说明、占位套话及与源 `.md` 不一致的改写。
 - **衔接正文改稿**：转入正文/SI 正式修订时，遵循 `p-article-polishing` 的“审稿返修最小必要改动（Surgical Revision）”边界，确保回复信承诺与正文/SI 改动双向闭环。
 
