@@ -19,7 +19,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
    - **单问首次出现即定义符号/公式**：每条回复既然独立阅读，凡该问内用到的关键符号、缩写或判据公式（如相变能差、费米能级、层错能符号等），必须在该条回复**第一次提到对应概念时**附上定义，不可拖到后文才补写，也不得默认审稿人看过其他问题。
    - **允许且鼓励定位正文修改位置**（如 `(Section 3.2, Figs. 5 and 6)`、`(Page 11, Lines 423–425)`）；讨论正文已有图时，必要时可直接裁取或自由组合正文对应子图嵌入回复信，方便审稿人就地对照。
    - **跨问同源表述直接复用**：不同问题涉及同一方法、实验设定或定义（如 GPA 流程、参数口径）时，优先直接复用 `manuscript.md` 或前问已审定的简洁短句，保持全篇口径一致，不另起炉灶重写长难句或额外堆砌未问及的细节。
-   - **文献原句直接引用范式（本组 AM 2026 标准）**：需要直接引述参考文献原句时，先用一句平实陈述点出观点，再另起完整独立句以斜体双引号原样引出并紧跟 DOI 链接（如 `“<i>...</i>” (https://doi.org/...)`），不得用 `As they noted, "..."` 夹拼长句。
+   - **文献统一用 DOI URL 与原句直引范式（本组 AM 2026 标准）**：回复信正文引用文献（含自引）统一采用 `(https://doi.org/...)` 格式，**不裸写** `(Ref. [X])` 或 `(Ref. [X], Author et al., Journal...)`；当用外部文献直接支撑回复论点时，先用平实陈述点出观点，再另起完整独立句以斜体双引号原样引出经原文 PDF 核验的原句并紧跟 DOI（如 `“<i>...</i>” (https://doi.org/...)`），既防张冠李戴，也不得用 `As they noted, "..."` 夹拼长句。
 2. **说人话，禁造自创术语，不随意省略**：
    - 只使用目标稿 `manuscript.md`、本组前作已定义的术语，或领域公认词汇；优先直接复用审稿人原问中的关键词。严禁自造生硬复合黑话或口语化比喻（如“原子桥”、“倒 V 型”、“peak at”、“linked to”）。
    - 宁可保留必要限定词与变量前缀，也不要为省字省略变量名或在正文中滥用非正式 `vs.` 缩写。
@@ -36,9 +36,9 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
    - 回复信插图严格遵守 `p-plot-figure` 去 AI 痕迹硬标准（无图底灰色小字、无网格、主刻度 ≤ 7、子图 title 不加粗且字号与坐标轴相近、无花哨箭头注释框或多余底色、清爽图例；复杂多面板一律 PPT 组图导出）。
 6. **对话感、人味与独立行红字下划线收尾句（本组 AM / NC 范式）**：
    - **总评与分问“接梗、分级致谢、去自说自话”**：每位审稿人的总评回应先承接对方具体评价与立场（肯定项/大修要求/保守态度），再用 1 句概括针对该审稿人所做的实质工作（**不逐字复述对方夸奖**），以 `Below are our point-by-point responses, and the corresponding revisions are highlighted in the revised manuscript.` 过渡；各问按轻重**分级致谢**（难题具象致谢，小勘误/消歧/直接认同可省去致谢直答）；避免用连续设问句自问自答或背诵论文目录，优先用陈述句或 `In short` 先给总判并咬合审稿人原词与推理链；长文采用轻动作转承（`First, we examine... Next, we compare...`）推进，不靠 `As shown in` / `Moreover` 机械排比，也不把图上清晰可见的几十个数字逐一念成流水账。
-   - **真错干脆认账、误读揽责、坦诚边界与温和协商**：遇真缺陷首句直接认账并弃用旧法，零辩解；遇审稿人误读原稿或图件，先归因于己方原稿/原图未标清（`which may have led to this misunderstanding`）再温和澄清，**严禁科普说教或全大写 `NOT` 强硬反驳**；坦诚交代历史简写原因、算力/实验极限与未重算边界（外推须补物理因果桥接，不装全能）；不采纳修改建议时沿「认可概念定义 → 本体系主导物理证据 → 替代指标破坏文献可比性 → 同类先例」温和协商，禁生硬写出 `We respectfully disagree`。含大段推导时主答保持 2–3 段聚焦对话，完整推导后置同问末尾 `Details on ...:` 小节。
+   - **真错正式认账、误读揽责、坦诚边界与温和协商**：遇真缺陷首句用正式礼貌学术语气直接认账并说明替代方案（如 `Thank you for pointing out this methodological error. We have replaced ...`，**忌口语化的 `You are right...` 或 `abandoned`**），零辩解；具体细节补问类条目仍保留简短礼貌开场致谢（如 `Thank you for pointing out these missing experimental details.`），不生硬省略；遇审稿人误读原稿或图件，先归因于己方原稿/原图未标清（`which may have led to this misunderstanding`）再温和澄清，**严禁科普说教或全大写 `NOT` 强硬反驳**；坦诚交代历史简写原因、算力/实验极限与未重算边界（外推须补物理因果桥接，不装全能）；不采纳修改建议时沿「认可概念定义 → 本体系主导物理证据 → 替代指标破坏文献可比性 → 同类先例」温和协商，禁生硬写出 `We respectfully disagree`。含大段推导时主答保持 2–3 段聚焦对话，完整推导后置同问末尾 `Details on ...:` 小节。
    - **自然段推进与收口句零复读**：短/中回复直接用连贯自然段推进，避免套用 `1. **粗体短语标题（括弧摘要）。**` 清单腔；展开定量对比时，先闭合同一主角的“模拟↔实验”主线再用 `By contrast` 等对称引出对照组；单句以短句为主，避免用 `with ... and ...` 连续挂接独立事实。
-   - **收尾定位句（本组 AM 范式）**：多段涉及改稿的回复结尾**另起一段**，用 `To comply with your suggestion, we have revised Section X (Page Y, Lines Z) to ...` 或 `To address your concern, ...` 精确指出稿件/SI 修改位置（审阅与 Word 交付版统一用**红色加下划线**；未排版前只写章节与图号，严禁编造页码行号）；极短单段答复可将定位句接于同段末句，纯释疑且不改稿的条目答透即止；正文与收口句不紧邻双重复读（修改章节清单只在收口句说一次），动词（`added / revised / clarified`）严格核对正文实际 diff 零虚报；图号/引文类勘误顺手全稿通查并附一句确认。**严禁在各问末尾直接粘贴大段蓝字改稿原文块**（仅审稿人要求逐字核对极短单句时例外）。
+   - **收尾定位句（本组 AM 范式，按审稿人语气选 `concern` vs `suggestion`）**：多段涉及改稿的回复结尾**另起一段**，严格按审稿人原问语气选用起手式——面对质疑、方法学指错或唯一性怀疑用 **`To address your concern, ...`**，面对建设性修改或补充要求用 **`To comply with your suggestion(s), ...`**（避免笼统套用 `comments`）——精确指出稿件/SI 修改位置（含已定稿 Word 连续 `Page X, Lines Y–Z`；审阅与 Word 交付版统一用**红色加下划线**；未排版前只写章节与图号，严禁编造页码行号）；极短单段答复可将定位句接于同段末句，纯释疑且不改稿的条目答透即止；正文与收口句不紧邻双重复读（修改章节清单只在收口句说一次），动词（`added / revised / clarified`）严格核对正文实际 diff 零虚报；图号/引文类勘误顺手全稿通查并附一句确认。**严禁在各问末尾直接粘贴大段蓝字改稿原文块**（仅审稿人要求逐字核对极短单句时例外）。
 7. **标点、去模型腔、双语同步与科学诚实（直嵌 `language.md` 硬规则）**：
    - **标点纪律**：优先逗号，其次句号，**少用分号**（中英文凡能拆句或改逗号处一律不用分号）；**不用破折号**（`—`、`–`）插入解释或补充说明；**冒号尽量不用于句中引出解释或列举**（图注编号、比值、公式与标题除外）。
    - **严禁模型腔词汇（按词形严格生效）**：英文禁用 `delve, underscore, showcase, leverage, harness, foster, bolster, catalyze, unearth, illuminate, navigate, scrutinize, transcend, boast, embark, grapple, juxtapose, encompass, emphasize`；`intricate, meticulous, pivotal, nuanced, multifaceted, groundbreaking, innovative, transformative, invaluable, commendable, renowned, exhaustive, actionable`；`additionally, notably, seamlessly, profoundly, strategically, thoughtfully, undoubtedly, accurately`；`realm, tapestry, testament, journey, milestone, ecosystem, prowess, essence, intricacy, utilization`；`shed light on, deep dive, game changer, vital role, knowledge gap`（中文同步避开对应翻译腔与空洞强调词）。
@@ -67,6 +67,6 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 - [ ] 全文说人话、无自造术语、无随意省略变量名/限定词；展开数据图优先句首 `As shown/illustrated in Fig. ...`（无“为方便查阅下方附上”式贴图句）；多面板按图序展开不跳号。
 - [ ] 无频繁括号夹带长解释或双层嵌套括号；紧扣原问，无未问及的内部细枝末节、目测自造阈值或无用中间统计数。
 - [ ] 标点与语言合规：优先逗号和句号，全文少用分号，无破折号插入解释，无句中解释冒号，无 `language.md` 模型腔禁词。
-- [ ] 每条改稿收尾句均另起一段、采用 `To comply with your suggestion / comments, ...` 规范句式（标红加下划线）并准确定位改稿处，末尾无冗余大段蓝字改稿原文粘贴块。
+- [ ] 每条改稿收尾句均另起一段、按审稿人语气选用 `To address your concern, ...` 或 `To comply with your suggestion(s), ...`（标红加下划线）并准确定位改稿处，末尾无冗余大段蓝字改稿原文粘贴块；全文文献引用均已统一为 `(https://doi.org/...)`（无裸 `Ref. [X]`）。
 - [ ] 插图均符合 `p-plot-figure`（无底注灰字、无网格、子图 title 不加粗且字号匹配轴字体、主刻度 ≤ 7）；无臃肿数据罗列大表。
 - [ ] 审稿人原文逐字保留；中英文 1:1 同步且仅本轮新改标红；作者批注已先留 Git 快照并逐条核销，无残留 AI 过程说明或占位套话；图/表编号全篇一致。
