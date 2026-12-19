@@ -98,6 +98,7 @@
 | 判断主导因素 | `X is dominant over Y under Z.` | 已分别量化两个因素的贡献 |
 | 特定外因非必要 | `X also occurs in the defect-free model under [conditions] (Fig. N).` | 只说明所指外因在给定条件下并非必要；有独立对照排除具体实验伪影时再点名该伪影 |
 | 跨体系观测对照 | `X has also been observed in Z under [conditions] [ref].` | 同一现象与比较条件一致；共享机制须另给证据 |
+| 同批样品相对趋势 | `X exhibits smaller Y than Z, consistent with ...` | 实验与计算对照优先按同批样品相对趋势表述，不展开绝对校准偏移或无参照“存在应变”断言 |
 | 一一对应 | `A and B correspond to X and Y, respectively.` | 项目数量和顺序完全一致 |
 
 非时间关系的对比用 `whereas` 优于含糊的 `while`。
