@@ -195,7 +195,7 @@ code, err = run_hook("Bash", "", "s22", command="cd paper && latexmk -xelatex ma
 assert code == 2 and "p-article-latex" in err, (code, err)
 print("✅ .tex / latexmk 命中 p-article-latex")
 
-# 22. officecli：写含 from pptx 的 .py / python-pptx 命令 / 写 .docx 均命中（且不误判 p-plot-figure）
+# 22. officecli：写含 from pptx 的 .py / python-pptx / officecli CLI / 写 .docx 均命中；普通只读/git 命令含 .docx/.pptx 不误拦
 PATH_HOME_OFFICE = PATH_TMP / "home-office"
 for _sk in ["officecli", "p-code-style", "p-plot-figure"]:
     (PATH_HOME_OFFICE / ".claude" / "skills" / _sk).mkdir(parents=True)
@@ -205,9 +205,19 @@ assert code == 2 and "officecli" in err and "p-plot-figure" not in err, (code, e
 code, err = run_hook("Bash", "", "s23b", path_home=PATH_HOME_OFFICE,
                      command='python -c "from pptx import Presentation; Presentation(\'deck.pptx\')"')
 assert code == 2 and "officecli" in err, (code, err)
+code, err = run_hook("Bash", "", "s23c", path_home=PATH_HOME_OFFICE,
+                     command="officecli validate report.docx")
+assert code == 2 and "officecli" in err, (code, err)
+for idx, benign_cmd in enumerate([
+    "ls *.pptx",
+    'git -C F:/proj log -n 3 -- "report.docx"',
+    'Select-String -Path a.md -Pattern "\\.docx|\\.pptx"',
+]):
+    code, err = run_hook("Bash", "", f"s23-safe-{idx}", path_home=PATH_HOME_OFFICE, command=benign_cmd)
+    assert code == 0, (benign_cmd, code, err)
 code, err = run_hook("Write", "F:/x/report.docx", "s24", path_home=PATH_HOME_OFFICE)
 assert code == 2 and "officecli" in err, (code, err)
-print("✅ draw_fig11.py(pptx) / python-pptx / 写 .docx 命中 officecli 且不误判 p-plot-figure")
+print("✅ draw_fig11.py(pptx) / python-pptx / officecli CLI / 写 .docx 命中 officecli，普通含后缀命令不误拦")
 
 # 23. 没装 officecli（zcm6 情形）→ 不拦
 code, err = run_hook("Bash", "", "s25", command="python edit.py deck.pptx")

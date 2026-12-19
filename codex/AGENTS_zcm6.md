@@ -41,7 +41,7 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 
 自生成的 skill 只保留关键步骤、触发条件、核心命令和陷阱。不记录详细工作进度、一次性修复记录或面面俱到的细节。skill 是可复用的流程模板，不是工作日志。
 
-用户级 skill 的上游是 `~/mysoft/pei/codex-config/skills-using/`；`~/.claude/skills`、`~/.agents/skills`、`~/.gemini/config/skills` 只是安装副本，重装即覆盖。改完上游提交推送后，本机用 `~/mysoft/env/pyenv/codex/bin/python ~/mysoft/pei/codex-config/scripts/pei_ai_univ_sync.py -local` 同步（三端编排回 Windows 跑不带 `-local`），勿手写复制循环。
+用户级 skill 的上游是 `~/mysoft/pei/codex-config/skills-using/root/<skill>/`（项目级在 `skills-using/project/`）；`~/.claude/skills`、`~/.agents/skills`、`~/.gemini/config/skills` 只是安装副本，重装即覆盖。改完上游提交推送后，本机用 `~/mysoft/env/pyenv/codex/bin/python ~/mysoft/pei/codex-config/scripts/pei_ai_univ_sync.py -local` 同步（三端编排回 Windows 跑不带 `-local`），勿手写复制循环。
 
 全局指令的上游是 `~/mysoft/pei/codex-config/codex/AGENTS_zcm6.md`；`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 都是指向它的软链。改全局指令直接改上游文件，不要编辑软链路径（有些工具保存时会把软链换成普通文件），改完在 `codex-config` 提交。
 

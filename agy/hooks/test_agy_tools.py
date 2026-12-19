@@ -247,9 +247,25 @@ def check_skill_gate():
                  "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}},
                 path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
             )
-            assert r_docx_cmd.get("decision") == "deny" and "p-md2word" in r_docx_cmd.get("reason", ""), (cmd, r_docx_cmd)
+            assert r_docx_cmd.get("decision") == "deny" and "p-md2word" in r_docx_cmd.get("reason", "") and "officecli" not in r_docx_cmd.get("reason", ""), (cmd, r_docx_cmd)
 
-    print("✅ require_skill_agy 全部 10 项逻辑、内容门禁与压缩重置断言通过")
+        # 11. officecli 精准命令拦截：officecli CLI 命中，普通含 .docx/.pptx 后缀命令不误拦
+        r_oc_cli = rsg.check_tool_call(
+            {"conversationId": "conv-11a", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "run_command", "args": {"CommandLine": "officecli validate ms.docx"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_oc_cli.get("decision") == "deny" and "officecli" in r_oc_cli.get("reason", ""), r_oc_cli
+
+        for idx, benign_cmd in enumerate(['git -C F:/proj status -- "a.docx"', "ls *.pptx"]):
+            r_oc_safe = rsg.check_tool_call(
+                {"conversationId": f"conv-11-safe-{idx}", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+                 "toolCall": {"name": "run_command", "args": {"CommandLine": benign_cmd}}},
+                path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+            )
+            assert r_oc_safe == {}, (benign_cmd, r_oc_safe)
+
+    print("✅ require_skill_agy 全部 11 项逻辑、内容门禁与压缩重置断言通过")
 
 
 def check_cli_contracts():

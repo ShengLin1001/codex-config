@@ -34,11 +34,11 @@
       "tokens": ["from docx", "import docx"]
     }
   },
-  "_comment_command": "已知误报：`git commit --amend --no-edit`、`ls *.pptx`、含 sbatch/pei_slurm_ 的只读命令或非超算 ssh 每轮上下文最多误拦 1 次；免维护集群名单、零漏拦。",
+  "_comment_command": "已知误报：`git commit --amend --no-edit`、含 sbatch/pei_slurm_ 的只读命令或非超算 ssh 每轮上下文最多误拦 1 次；免维护集群名单、零漏拦。",
   "command_gates": {
     "p-git-commit": ["*git commit*", "*git -C * commit*"],
     "p-article-latex": ["*xelatex*", "*pdflatex*", "*lualatex*", "*latexmk*"],
-    "officecli": ["*.docx*", "*.pptx*", "*.xlsx*", "*from pptx*", "*import pptx*", "*from docx*", "*import docx*", "*openpyxl*"],
+    "officecli": ["*officecli *", "*officecli.exe*", "*from pptx*", "*import pptx*", "*from docx*", "*import docx*", "*openpyxl*"],
     "p-md2word": ["*md2word*", "*pandoc*.docx*"],
     "p-android-phone": ["*adb *", "*adb.exe*"],
     "p-hpc-workflow": ["*ssh *", "*ssh.exe*", "*scp *", "*rsync *", "*sbatch*", "*salloc*", "*pei_slurm_*", "*pei_vasp_*", "*pei_lmp_*", "*nnp-train*", "*nnp-scaling*"]
