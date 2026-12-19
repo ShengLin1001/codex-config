@@ -7,6 +7,11 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 
 给 PJ 撰写或修改期刊审稿回复信（Response Letter / Point-by-Point Rebuttal）时，**以自然、克制、独立自洽的顶刊实证风格为标准**（参照本组 *Acta Materialia* 2026 高扬老师审改终稿与 *Nature*/*Nat. Commun.* 公开同行评审语料），杜绝 AI 味与技术报告式流水账。
 
+## 文档切分与人称（Cover Letter vs Response Letter）
+
+- **Response Letter 只做纯学术点对点对话**：以 `# Point-by-point Response to the Reviewers` 直接开篇接 `## Reviewer #1`，**不放**日期、稿题稿号、`Dear Editor`、修订高亮说明、全稿改动总表及文末落款签名；最后一条回复答完即止。全篇默认统一采用第二人称 `you / your` 与 `Response:`（同篇不混用人称）。
+- **返修 Cover Letter 独立成文面向编辑**：含日期、稿题稿号、`Dear Editor / Dr. <Name>,`、2 段极简正文（致谢编辑与审稿人、概括实质修订、交代修订稿高亮方式与随附逐点回复）、通讯作者落款，并在**落款下方附按 `Reviewer #X, Comment #Y:` 逐条列出的 List of Changes**（与 RL 收口句 1:1 对齐，不合并跨审稿人条目）。
+
 ## 成文硬约束（反 AI 痕迹）
 
 1. **单条回复完全独立自洽**：
@@ -29,15 +34,16 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 5. **图表精简，图优于表**：
    - 优先用干净清爽的图展示趋势与对比，少用密密麻麻的大表格罗列数据；审稿人未要求的内部验证/敏感性汇总图不硬塞进回复信。
    - 回复信插图严格遵守 `p-plot-figure` 去 AI 痕迹硬标准（无图底灰色小字、无网格、主刻度 ≤ 7、子图 title 不加粗且字号与坐标轴相近、无花哨箭头注释框或多余底色、清爽图例；复杂多面板一律 PPT 组图导出）。
-6. **自然段推进 + 独立行红字下划线收尾句（本组 AM 范式）**：
-   - 短/中回复直接用连贯自然段推进，避免套用 `1. **粗体短语标题（括弧摘要）。**` 清单腔；遇争议不卑不亢，直接给边界与定量证据，不用机械套话。展开定量对比时，先闭合同一主角的“模拟↔实验”主线再用 `By contrast` 等对称引出对照组，不在半途中突兀插叙他组数据；单句以短句为主，避免用 `with ... and ...` 连续挂接独立事实。
-   - 开场总体感谢简洁自然，不机械复述审稿人每一句夸奖，也不在总信开头塞超长数字流水账。
-   - 每条涉及改稿的回复结尾**另起一段**，用本组 *Acta Mater.* 2026 惯用句式收口并精确指出稿件/SI 修改位置，如 `To comply with your suggestion, we have revised Section X (Page Y, Lines Z) to ...` 或 `To address your concern, we have added ... in Section X (Page Y, Lines Z).`（审阅与 Word 交付版中该段统一用**红色加下划线**标示；正文尚未排版前只写章节与图号，严禁编造页码行号）。**严禁在各问末尾直接粘贴大段蓝字改稿原文块**（修订稿正文已标蓝，审稿人按定位查阅即可；仅当审稿人明确要求逐字核对某句或极短单句纠错时才可例外）。
+6. **对话感、人味与独立行红字下划线收尾句（本组 AM / NC 范式）**：
+   - **总评与分问“接梗、分级致谢、去自说自话”**：每位审稿人的总评回应先承接对方具体评价与立场（肯定项/大修要求/保守态度），再用 1 句概括针对该审稿人所做的实质工作（**不逐字复述对方夸奖**），以 `Below are our point-by-point responses, and the corresponding revisions are highlighted in the revised manuscript.` 过渡；各问按轻重**分级致谢**（难题具象致谢，小勘误/消歧/直接认同可省去致谢直答）；避免用连续设问句自问自答或背诵论文目录，优先用陈述句或 `In short` 先给总判并咬合审稿人原词与推理链；长文采用轻动作转承（`First, we examine... Next, we compare...`）推进，不靠 `As shown in` / `Moreover` 机械排比，也不把图上清晰可见的几十个数字逐一念成流水账。
+   - **真错干脆认账、误读揽责、坦诚边界与温和协商**：遇真缺陷首句直接认账并弃用旧法，零辩解；遇审稿人误读原稿或图件，先归因于己方原稿/原图未标清（`which may have led to this misunderstanding`）再温和澄清，**严禁科普说教或全大写 `NOT` 强硬反驳**；坦诚交代历史简写原因、算力/实验极限与未重算边界（外推须补物理因果桥接，不装全能）；不采纳修改建议时沿「认可概念定义 → 本体系主导物理证据 → 替代指标破坏文献可比性 → 同类先例」温和协商，禁生硬写出 `We respectfully disagree`。含大段推导时主答保持 2–3 段聚焦对话，完整推导后置同问末尾 `Details on ...:` 小节。
+   - **自然段推进与收口句零复读**：短/中回复直接用连贯自然段推进，避免套用 `1. **粗体短语标题（括弧摘要）。**` 清单腔；展开定量对比时，先闭合同一主角的“模拟↔实验”主线再用 `By contrast` 等对称引出对照组；单句以短句为主，避免用 `with ... and ...` 连续挂接独立事实。
+   - **收尾定位句（本组 AM 范式）**：多段涉及改稿的回复结尾**另起一段**，用 `To comply with your suggestion, we have revised Section X (Page Y, Lines Z) to ...` 或 `To address your concern, ...` 精确指出稿件/SI 修改位置（审阅与 Word 交付版统一用**红色加下划线**；未排版前只写章节与图号，严禁编造页码行号）；极短单段答复可将定位句接于同段末句，纯释疑且不改稿的条目答透即止；正文与收口句不紧邻双重复读（修改章节清单只在收口句说一次），动词（`added / revised / clarified`）严格核对正文实际 diff 零虚报；图号/引文类勘误顺手全稿通查并附一句确认。**严禁在各问末尾直接粘贴大段蓝字改稿原文块**（仅审稿人要求逐字核对极短单句时例外）。
 7. **标点、去模型腔、双语同步与科学诚实（直嵌 `language.md` 硬规则）**：
    - **标点纪律**：优先逗号，其次句号，**少用分号**（中英文凡能拆句或改逗号处一律不用分号）；**不用破折号**（`—`、`–`）插入解释或补充说明；**冒号尽量不用于句中引出解释或列举**（图注编号、比值、公式与标题除外）。
    - **严禁模型腔词汇（按词形严格生效）**：英文禁用 `delve, underscore, showcase, leverage, harness, foster, bolster, catalyze, unearth, illuminate, navigate, scrutinize, transcend, boast, embark, grapple, juxtapose, encompass, emphasize`；`intricate, meticulous, pivotal, nuanced, multifaceted, groundbreaking, innovative, transformative, invaluable, commendable, renowned, exhaustive, actionable`；`additionally, notably, seamlessly, profoundly, strategically, thoughtfully, undoubtedly, accurately`；`realm, tapestry, testament, journey, milestone, ecosystem, prowess, essence, intricacy, utilization`；`shed light on, deep dive, game changer, vital role, knowledge gap`（中文同步避开对应翻译腔与空洞强调词）。
-   - 同时维护英文主稿与中文审阅净稿时，严格保持 1:1 逐段同步；每轮修改先将上一轮红字清黑，**仅将本轮新改词句标红（`#D93025`）**；若多轮精细审阅中需同时区分合作者/原稿、前轮已核准改动与本轮新改，采用**三色分层**（原稿黑 / 前轮核准蓝 / 本轮新改红），且公式须拆出 `<span>` 改用 `$\color{...}{...}$` 防 Obsidian 露源码；例外：遇用户尚未审阅的文档或并行会话遗留红字，未经确认不得擅自清黑或转蓝。
-   - 压缩篇幅与去黑话时守住证据边界，不扭曲数据或拔高动词强度；凡新增文献与因果论述须先实读 PDF 原文核验；对比实验与模拟图像须核实实空间特征与明暗极性一致，不单凭单一衍生比值宣称吻合。
+   - 同时维护英文主稿与中文审阅净稿时，严格保持 1:1 逐段同步；每轮修改先将上一轮红字清黑，**仅将本轮新改词句标红（`#D93025`）**；若多轮精细审阅中需同时区分合作者/原稿、前轮已核准改动与本轮新改，采用**三色分层**（原稿黑 / 前轮核准蓝 / 本轮新改红），且**公式与 Markdown 粗斜体均须拆出 `<span>`**（公式用 `$\color{...}{...}$`、斜体用 `<i>...</i>`、粗体 `**` 放 `<span>` 外）防 Obsidian 露源码；例外：遇用户尚未审阅的文档或并行会话遗留红字，未经确认不得擅自清黑或转蓝。
+   - 压缩篇幅与去黑话时守住证据边界，不扭曲数据或拔高动词强度；跨量级数值对比严禁混写进同一倍数短语（如 5 倍与 150 倍须拆分表述，并避用易生 1+N 歧义的 `times higher than`）；凡新增文献与因果论述须先实读 PDF 原文核验；对比实验与模拟图像须核实实空间特征与明暗极性一致，不单凭单一衍生比值宣称吻合。
 
 ## 典型回复结构（供节奏参照）
 
@@ -56,7 +62,8 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 
 ## 交付前自检
 
-- [ ] 全文零跨审稿人互引（无 `see Response to Reviewer` / `见审稿人 X`）；跨审稿人共用图均独立顺序重编号；每问首次出现的关键符号/判据公式均已就地定义。
+- [ ] Cover Letter 与 Response Letter 职责已严格切分（RL 顶部无 `Dear Editor`/元数据/草稿注、末尾无落款；总评回应不逐字复述夸奖；正文与收口句无紧邻复读，无连续设问句自问自答）。
+- [ ] 全文零跨审稿人互引（无 `see Response to Reviewer` / `见审稿人 X`）；跨审稿人共用图均独立顺序重编号；每问首次出现的关键符号、缩写与判据公式均在首现处就地定义（不拖到图注才补）。
 - [ ] 全文说人话、无自造术语、无随意省略变量名/限定词；展开数据图优先句首 `As shown/illustrated in Fig. ...`（无“为方便查阅下方附上”式贴图句）；多面板按图序展开不跳号。
 - [ ] 无频繁括号夹带长解释或双层嵌套括号；紧扣原问，无未问及的内部细枝末节、目测自造阈值或无用中间统计数。
 - [ ] 标点与语言合规：优先逗号和句号，全文少用分号，无破折号插入解释，无句中解释冒号，无 `language.md` 模型腔禁词。
