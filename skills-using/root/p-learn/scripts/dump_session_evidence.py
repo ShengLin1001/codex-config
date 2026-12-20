@@ -5,22 +5,22 @@ Functions:
     fail: Print error message and exit with status 1.
     warn: Print warning message to stdout.
     check_positive_int: Validate and return a positive integer parameter.
-    parse_iso_ts: Parse ISO-8601 timestamps into POSIX epoch seconds.
-    parse_file_uri: Convert a file:/// URI string to a local pathlib.Path.
-    extract_user_text: Extract verbatim user input while preserving UI comments and @[Quote] blocks.
     extract_changed_window: Compute a focused diff window around the first differing span of two long lines.
-    pick_turn_reply: Pick the final substantive (non-narration, non-waiting) reply inside one turn.
-    parse_pbtxt_side_questions: Parse title and /btw side_question_cascade_ids from annotations/*.pbtxt.
-    resolve_transcript_path: Locate transcript_full.jsonl (fallback transcript.jsonl) under brain/<cid>.
+    is_always_on_rule: Check whether a local rule file declares trigger: always_on in YAML frontmatter.
+    is_rule_or_skill_path: Classify a read_file path as ('skill', path) or ('rule', path).
     extract_subagent_summary: Extract concise subagent report, touched files, and loaded rules/skills.
     extract_antigravity_session: Parse one Antigravity session with checkpoint eviction, /btw, and subagents.
     extract_generic_transcript: Parse a Claude Code or Codex JSONL transcript passed via -transcript.
     get_git_roots: Deduplicate git repository roots from explicit paths or touched workspace files.
     get_existing_deja_notes: Read compact index of active deja notes.jsonl entries for deduplication.
     extract_git_evidence: Collect session-window git log commits and inline annotation diff hunks.
+    allocate_utf8_budgets: Compute water-filling UTF-8 byte caps per turn without penalizing short replies.
+    truncate_utf8_bytes: Safely trim a UTF-8 string to fit within a byte cap on character boundaries.
     build_evidence_markdown: Render all 6 evidence blocks within the configured byte budget.
-    run_self_test: Assert-based unit tests covering UI comments, /btw pbtxt, checkpoints, and cutoffs.
+    run_self_test: Assert-based unit tests covering UI comments, /btw pbtxt, checkpoints, diffs, and budgets.
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -31,26 +31,29 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+
+PATH_SCRIPT_DIR = Path(__file__).resolve().parent
+if str(PATH_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(PATH_SCRIPT_DIR))
+
+import agy_transcript_lib as atl  # noqa: E402
+
+# Re-export shared primitives for callers and unit tests.
+parse_iso_ts = atl.parse_iso_ts
+parse_file_uri = atl.parse_file_uri
+decode_compact_arg = atl.decode_compact_arg
+extract_user_text = atl.extract_user_text
+pick_turn_reply = atl.pick_turn_reply
+parse_pbtxt_side_questions = atl.parse_pbtxt_side_questions
+resolve_transcript_path = atl.resolve_transcript_path
 
 DEFAULT_MAX_BYTES = 180_000
 MAX_SUBAGENT_CHARS = 1500
 MAX_GIT_DIFF_LINES_PER_COMMIT = 80
 MAX_TOTAL_GIT_DIFF_LINES = 320
 MAX_ERROR_ITEMS = 40
-MAX_DEJA_INDEX_ITEMS = 50
+MAX_DEJA_INDEX_ITEMS = 80
 
-RE_USER_REQ = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.S)
-RE_ADD_META = re.compile(r"<ADDITIONAL_METADATA>\s*(.*?)\s*</ADDITIONAL_METADATA>", re.S)
-RE_QUOTE_BLOCK = re.compile(
-    r"@\[Quote\]\s+is a \[Text Block\]:\s*\n(.*?)(?=\n@\[|\nThe user has|\nThe current local time|\Z)",
-    re.S,
-)
-RE_PBTXT_TITLE = re.compile(r'title:"((?:\\.|[^"\\])*)"')
-RE_PBTXT_SQ_ID = re.compile(r'side_question_cascade_ids:"([A-Za-z0-9_-]+)"')
-RE_PBTXT_SQ_TITLE = re.compile(
-    r'side_question_titles:\{key:"([A-Za-z0-9_-]+)"\s+value:"((?:\\.|[^"\\])*)"\}'
-)
 RE_SUBAGENT_CID = re.compile(r'"conversationId"\s*:\s*"([0-9a-fA-F-]+)"')
 RE_WS_URI = re.compile(r'"(file:///[^"]+)"')
 RE_SNAPSHOT_SUBJECT = re.compile(
@@ -60,11 +63,25 @@ RE_INLINE_ANNO = re.compile(
     r"(%%.+?%%|【批注[^】]*】|\[批注[^\]]*\]|<!--\s*(?:PJ|批注|TODO)[^>]*-->|%\s*PJ[:：][^\n]*)",
     re.I,
 )
-RE_SPECIAL_IN_CMD = re.compile(r"([A-Za-z]:[/\\][^\s\"'`<>|]+?\.(?:docx|pptx|pdf))", re.I)
-RE_CMD_EXIT_NONZERO = re.compile(r"Command exited with code ([1-9]\d*)\.?")
+RE_SPECIAL_IN_CMD = re.compile(
+    r"((?:[A-Za-z]:[/\\]|/(?:Users|home|tmp|var|opt|mnt|Volumes)/)[^\s\"'`<>|]+?\.(?:docx|pptx|pdf))",
+    re.I,
+)
+# Only used as fallback when a GENERIC command record omits integer exit_code.
+RE_CMD_EXIT_LINE = re.compile(
+    r"^(?:Created At:[^\n]*\nCompleted At:[^\n]*\n)?Command exited with code ([1-9]\d*)\.?(?:\n|$)"
+)
 RE_ALWAYS_ON_FRONT = re.compile(r"^\s*trigger:\s*always_on\b", re.M)
 TUPLE_SPECIAL_SUFFIX = (".docx", ".pptx", ".pdf")
 TUPLE_SPECIAL_NAME = ("inbox.md", "prompt.md", "prompts.md")
+TUPLE_RULE_DIR_TOKEN = (
+    "/.agents/rules/",
+    "/.claude/rules/",
+    "/.gemini/config/rules/",
+    "/agy/rules/",
+    "/claude/rules/",
+)
+TUPLE_RULE_BASENAME = ("/agents.md", "/claude.md", "/gemini.md")
 
 
 def fail(msg: str) -> None:
@@ -85,93 +102,6 @@ def check_positive_int(val: int, name: str) -> int:
     return int(val)
 
 
-def parse_iso_ts(s_ts: str) -> float:
-    """Parse an ISO-8601 timestamp with optional fractional seconds and timezone."""
-    s_raw = str(s_ts or "").strip()
-    if not s_raw:
-        return 0.0
-    try:
-        if s_raw.endswith("Z"):
-            s_raw = s_raw[:-1] + "+00:00"
-        return datetime.fromisoformat(s_raw).timestamp()
-    except ValueError:
-        # Handle arbitrary fractional second lengths (e.g., 9-digit nanoseconds).
-        s_norm = re.sub(r"(\.\d{6})\d+", r"\1", s_raw)
-        try:
-            return datetime.fromisoformat(s_norm).timestamp()
-        except ValueError:
-            return 0.0
-
-
-def parse_file_uri(s_uri: str) -> Path | None:
-    """Decode a file:/// URI into a resolved local Path."""
-    s_raw = str(s_uri or "").strip()
-    if not s_raw.startswith("file://"):
-        return None
-    parsed = urlparse(s_raw)
-    s_path = unquote(parsed.path or "")
-    if re.match(r"^/[A-Za-z]:", s_path):
-        s_path = s_path[1:]
-    if not s_path:
-        return None
-    return Path(s_path)
-
-
-def extract_user_text(raw_c: str) -> str:
-    """Extract user text, preserving Antigravity UI file/image comments before <USER_REQUEST> and @[Quote] blocks.
-
-    Args:
-        raw_c: Raw USER_INPUT content string.
-
-    Returns:
-        Cleaned, lossless user prompt text including UI comments and quote blocks when present.
-    """
-    s_raw = str(raw_c or "")
-    lpart: list[str] = []
-
-    match_req = RE_USER_REQ.search(s_raw)
-    if match_req:
-        s_pre = s_raw[: match_req.start()].strip()
-        if s_pre:
-            lpre_line: list[str] = []
-            for ln in s_pre.splitlines():
-                s_ln = ln.strip()
-                if not s_ln:
-                    continue
-                if s_ln in (
-                    "The user has left some comments on their files.",
-                    "Please respond to the user and take whatever actions they ask you to.",
-                ):
-                    continue
-                # Decode file:/// URIs inside UI comment headers for readability.
-                s_ln = re.sub(
-                    r"file:///[^\s.,;]+",
-                    lambda m: unquote(m.group(0)).replace("file:///", ""),
-                    s_ln,
-                )
-                lpre_line.append(s_ln)
-            if lpre_line:
-                lpart.append("[UI文件/图片批注]\n" + "\n".join(lpre_line))
-
-        s_body = match_req.group(1).strip()
-        if s_body:
-            lpart.append(s_body)
-
-        match_meta = RE_ADD_META.search(s_raw[match_req.end() :])
-        if match_meta and "@[Quote]" in s_body:
-            lquote = [m.group(1).strip() for m in RE_QUOTE_BLOCK.finditer(match_meta.group(1))]
-            for idx_q, q_txt in enumerate(lquote, 1):
-                if q_txt:
-                    lpart.append(f"[引用文本 #{idx_q}]\n{q_txt[:800]}")
-    else:
-        # Strip trailing metadata wrappers if a record has no <USER_REQUEST> tag.
-        s_clean = RE_ADD_META.sub("", s_raw).strip()
-        if s_clean:
-            lpart.append(s_clean)
-
-    return "\n\n".join(lpart).strip()
-
-
 def extract_changed_window(s_old: str, s_new: str, pad: int = 100) -> tuple[str, str]:
     """Return a concise (+/- pad chars) window around the differing region of two long single-line paragraphs."""
     n_min = min(len(s_old), len(s_new))
@@ -190,68 +120,13 @@ def extract_changed_window(s_old: str, s_new: str, pad: int = 100) -> tuple[str,
     return o_win[:360], n_win[:360]
 
 
-def pick_turn_reply(
-    lreply_no_tc: list[tuple[int, str]],
-    lreply_all: list[tuple[int, str]],
-) -> tuple[int, str]:
-    """Pick the final substantive assistant reply in a turn, skipping waiting-only markers."""
-    for lcand in (lreply_no_tc, lreply_all):
-        for line_no, txt in reversed(lcand):
-            s_strip = txt.strip()
-            if s_strip and s_strip != "⋯" and not s_strip.endswith("\n⋯"):
-                return line_no, s_strip
-    if lreply_all:
-        return lreply_all[-1]
-    return 0, ""
-
-
-def parse_pbtxt_side_questions(path_app_data: Path, cid: str) -> dict:
-    """Parse session title and /btw side_question_cascade_ids from annotations/<cid>.pbtxt.
-
-    Args:
-        path_app_data: Antigravity app data root (e.g., ~/.gemini/antigravity).
-        cid: Conversation UUID string.
-
-    Returns:
-        Dict with keys 'title' (str) and 'lside' (list of {'id', 'title'}).
-    """
-    path_pb = path_app_data / "annotations" / f"{cid}.pbtxt"
-    dict_res: dict = {"title": "", "lside": [], "pbtxt_exists": path_pb.is_file()}
-    if not path_pb.is_file():
-        return dict_res
-    s_text = path_pb.read_text(encoding="utf-8", errors="replace")
-    m_title = RE_PBTXT_TITLE.search(s_text)
-    if m_title:
-        dict_res["title"] = m_title.group(1).replace('\\"', '"')
-    dict_sq_title = {
-        m.group(1): m.group(2).replace('\\"', '"') for m in RE_PBTXT_SQ_TITLE.finditer(s_text)
-    }
-    lseen: list[str] = []
-    for m_id in RE_PBTXT_SQ_ID.finditer(s_text):
-        sq_id = m_id.group(1)
-        if sq_id not in lseen:
-            lseen.append(sq_id)
-            dict_res["lside"].append({"id": sq_id, "title": dict_sq_title.get(sq_id, "")})
-    return dict_res
-
-
-def resolve_transcript_path(path_brain: Path, cid: str) -> Path | None:
-    """Resolve transcript_full.jsonl (preferred) or transcript.jsonl for a conversation ID."""
-    path_logs = path_brain / cid / ".system_generated" / "logs"
-    for name in ("transcript_full.jsonl", "transcript.jsonl"):
-        path_cand = path_logs / name
-        if path_cand.is_file():
-            return path_cand
-    return None
-
-
 def is_always_on_rule(s_path: str) -> bool:
-    """Return True if a local .agents/rules/*.md file declares 'trigger: always_on' in YAML frontmatter."""
+    """Return True if a local rule file declares 'trigger: always_on' in YAML frontmatter."""
     try:
-        p = Path(s_path)
-        if not p.is_file():
+        path_rule = Path(s_path)
+        if not path_rule.is_file():
             return False
-        head = p.read_text(encoding="utf-8", errors="replace")[:512]
+        head = path_rule.read_text(encoding="utf-8-sig", errors="replace")[:2048]
         if not head.startswith("---"):
             return False
         end_fm = head.find("\n---", 3)
@@ -267,11 +142,26 @@ def is_rule_or_skill_path(s_path: str) -> tuple[str, str] | None:
     s_norm = str(s_path or "").replace("\\", "/")
     if not s_norm:
         return None
-    if s_norm.endswith("/SKILL.md") or s_norm.endswith("SKILL.md"):
+    s_low = s_norm.lower()
+    if s_low.endswith("/skill.md") or s_low == "skill.md":
         return ("skill", s_norm)
-    if "/.agents/rules/" in s_norm or "/.claude/rules/" in s_norm or s_norm.endswith("/AGENTS.md"):
+    if any(tok in s_low for tok in TUPLE_RULE_DIR_TOKEN) or s_low.endswith(TUPLE_RULE_BASENAME):
         return ("rule", s_norm)
     return None
+
+
+def _extract_first_error_line(content_g: str) -> str:
+    """Pick the first informative non-header output line from a failed command GENERIC record."""
+    idx_out = content_g.find("Command output:")
+    s_body = content_g[idx_out + len("Command output:") :] if idx_out >= 0 else content_g
+    for ln_err in s_body.splitlines():
+        s_cand = ln_err.strip()
+        if not s_cand:
+            continue
+        if s_cand.startswith(("Created At:", "Completed At:", "Command exited with code ")):
+            continue
+        return s_cand[:160]
+    return "(no output)"
 
 
 def extract_subagent_summary(
@@ -310,24 +200,28 @@ def extract_subagent_summary(
             continue
         txt = str(dict_obj.get("content") or "").strip()
         ltc = dict_obj.get("tool_calls") or []
-        if txt and not ltc and txt != "⋯":
+        if txt and not ltc and not txt.endswith("⋯"):
             lreply_final.append(txt)
         for tc in ltc:
             tname = str(tc.get("name", ""))
             dict_args = tc.get("args") or {}
             if tname in ("write_file", "edit_file"):
-                fp = str(dict_args.get("Path", "")).strip()
+                fp = decode_compact_arg(str(dict_args.get("Path") or ""))
                 if fp and fp not in lmodified:
                     lmodified.append(fp)
             elif tname == "read_file":
-                fp = str(dict_args.get("Path", "")).strip()
+                fp = decode_compact_arg(str(dict_args.get("Path") or ""))
                 cls = is_rule_or_skill_path(fp)
                 if cls:
-                    tag = f"{cls[0]}:{Path(cls[1]).parent.name}/{Path(cls[1]).name}" if cls[0] == "skill" else f"{cls[0]}:{Path(cls[1]).name}"
+                    tag = (
+                        f"{cls[0]}:{Path(cls[1]).parent.name}/{Path(cls[1]).name}"
+                        if cls[0] == "skill"
+                        else f"{cls[0]}:{Path(cls[1]).name}"
+                    )
                     if tag not in lskill_rule:
                         lskill_rule.append(tag)
             elif tname == "send_message":
-                msg = str(dict_args.get("Message", "")).strip()
+                msg = decode_compact_arg(str(dict_args.get("Message") or ""))
                 if msg:
                     lreport.append(msg)
 
@@ -371,8 +265,9 @@ def extract_antigravity_session(
     lremember: list[tuple[int, str]] = []
     lerror: list[tuple[int, str]] = []
     lsub_meta: list[dict] = []
-    dict_pending_sub: list[tuple[int, str, str]] = []
-    lrecent_tc: list[str] = []
+    lpending_sub: list[tuple[int, str, str]] = []
+    lbatch_tc: list[tuple[str, str]] = []
+    lpending_cmd: list[str] = []
     lws_path: list[Path] = []
     ltouched: list[str] = []
     lspecial: list[str] = []
@@ -410,32 +305,43 @@ def extract_antigravity_session(
             continue
         if stype == "GENERIC":
             content_g = str(dict_obj.get("content") or "")
+            raw_ec = dict_obj.get("exit_code")
+            has_int_ec = isinstance(raw_ec, int) and not isinstance(raw_ec, bool)
             if dict_obj.get("status") == "ERROR":
                 err = str(dict_obj.get("error") or content_g).strip()
                 if err and len(lerror) < MAX_ERROR_ITEMS:
-                    s_ctx = f" [{lrecent_tc[-1]}]" if lrecent_tc and "denied by pre-tool hook" not in err else ""
+                    if "denied by pre-tool hook" in err or not lbatch_tc:
+                        s_ctx = ""
+                    elif len(lbatch_tc) == 1:
+                        s_ctx = f" [{lbatch_tc[0][1]}]"
+                    else:
+                        s_ctx = f" [batch: {len(lbatch_tc)} tools]"
                     lerror.append((step_idx, err.splitlines()[0][:200] + s_ctx))
+            elif has_int_ec:
+                cmd_ctx = lpending_cmd.pop(0) if lpending_cmd else ""
+                if raw_ec != 0 and len(lerror) < MAX_ERROR_ITEMS:
+                    s_first = _extract_first_error_line(content_g)
+                    s_ctx = f" [{cmd_ctx}]" if cmd_ctx else (
+                        f" [{lbatch_tc[0][1]}]" if len(lbatch_tc) == 1 else (f" [batch: {len(lbatch_tc)} tools]" if lbatch_tc else "")
+                    )
+                    lerror.append((step_idx, f"exit={raw_ec}: {s_first}{s_ctx}"))
             else:
-                m_exit = RE_CMD_EXIT_NONZERO.search(content_g)
+                # Fallback ONLY when exit_code is absent; never match read_file outputs ('Showing lines ...').
+                m_exit = RE_CMD_EXIT_LINE.match(content_g)
                 if m_exit and len(lerror) < MAX_ERROR_ITEMS:
-                    # Extract first informative non-empty error line after 'Command output:'
-                    after = content_g[m_exit.end() :]
-                    s_first = ""
-                    for ln_err in after.splitlines():
-                        s_cand = ln_err.strip()
-                        if not s_cand or s_cand == "Command output:":
-                            continue
-                        s_first = s_cand[:160]
-                        break
-                    s_ctx = f" [{lrecent_tc[-1]}]" if lrecent_tc else ""
-                    lerror.append((step_idx, f"exit={m_exit.group(1)}: {s_first or '(no output)'}{s_ctx}"))
+                    cmd_ctx = lpending_cmd.pop(0) if lpending_cmd else ""
+                    s_first = _extract_first_error_line(content_g[m_exit.end() :])
+                    s_ctx = f" [{cmd_ctx}]" if cmd_ctx else (
+                        f" [{lbatch_tc[0][1]}]" if len(lbatch_tc) == 1 else (f" [batch: {len(lbatch_tc)} tools]" if lbatch_tc else "")
+                    )
+                    lerror.append((step_idx, f"exit={m_exit.group(1)}: {s_first}{s_ctx}"))
             if "Created the following subagent:" in content_g:
                 m_cid = RE_SUBAGENT_CID.search(content_g)
                 if m_cid:
                     sub_cid = m_cid.group(1)
                     role, tname = ("", "")
-                    if dict_pending_sub:
-                        _, role, tname = dict_pending_sub.pop(0)
+                    if lpending_sub:
+                        _, role, tname = lpending_sub.pop(0)
                     lsub_meta.append({"id": sub_cid, "role": role, "type_name": tname, "step": step_idx})
                 for m_uri in RE_WS_URI.finditer(content_g):
                     s_u = m_uri.group(1)
@@ -468,32 +374,37 @@ def extract_antigravity_session(
                 dict_cur["lreply_all"].append((line_no, txt))
                 if not ltc:
                     dict_cur["lreply_no_tc"].append((line_no, txt))
+            if ltc:
+                lbatch_tc = []
+                lpending_cmd = []
             for tc in ltc:
                 tname = str(tc.get("name", ""))
                 dict_args = tc.get("args") or {}
-                s_target = str(
+                s_raw_target = (
                     dict_args.get("Path") or dict_args.get("CommandLine") or dict_args.get("q") or ""
-                ).strip().replace("\n", " ")[:120]
+                )
+                s_target = decode_compact_arg(str(s_raw_target)).replace("\n", " ")[:120]
                 if tname:
-                    lrecent_tc.append(f"{tname}({s_target})" if s_target else tname)
-                    if len(lrecent_tc) > 6:
-                        lrecent_tc.pop(0)
+                    s_desc = f"{tname}({s_target})" if s_target else tname
+                    lbatch_tc.append((tname, s_desc))
+                    if tname == "run_command":
+                        lpending_cmd.append(s_desc)
                 if tname == "run_command":
-                    s_cmd = str(dict_args.get("CommandLine") or "")
+                    s_cmd = decode_compact_arg(str(dict_args.get("CommandLine") or ""))
                     for m_sp in RE_SPECIAL_IN_CMD.finditer(s_cmd):
                         fp_sp = m_sp.group(1)
                         if fp_sp not in lspecial:
                             lspecial.append(fp_sp)
                 if tname == "invoke_subagent":
-                    dict_pending_sub.append(
+                    lpending_sub.append(
                         (
                             step_idx,
-                            str(dict_args.get("Role") or ""),
-                            str(dict_args.get("TypeName") or ""),
+                            decode_compact_arg(str(dict_args.get("Role") or "")),
+                            decode_compact_arg(str(dict_args.get("TypeName") or "")),
                         )
                     )
                 elif tname in ("read_file", "write_file", "edit_file"):
-                    fp = str(dict_args.get("Path") or "").strip()
+                    fp = decode_compact_arg(str(dict_args.get("Path") or ""))
                     if fp:
                         if fp not in ltouched:
                             ltouched.append(fp)
@@ -512,7 +423,7 @@ def extract_antigravity_session(
                                 if step_idx not in dict_entry["lstep"]:
                                     dict_entry["lstep"].append(step_idx)
                 elif tname == "mcp_deja_deja" and "remember" in str(dict_args.get("mode") or ""):
-                    q_txt = str(dict_args.get("q") or "").strip()[:240]
+                    q_txt = decode_compact_arg(str(dict_args.get("q") or ""))[:240]
                     if q_txt:
                         lremember.append((step_idx, q_txt))
 
@@ -547,49 +458,8 @@ def extract_antigravity_session(
         )
     lloaded_out.sort(key=lambda x: (x["kind"], x["path"]))
 
-    # Extract /btw side-question sessions referenced by annotations/<cid>.pbtxt.
-    lside_out: list[dict] = []
-    for dict_sq in dict_pb["lside"]:
-        path_sq_tr = resolve_transcript_path(path_brain, dict_sq["id"])
-        if path_sq_tr is None:
-            lside_out.append({"id": dict_sq["id"], "title": dict_sq["title"], "lturn": []})
-            continue
-        lsq_turn: list[dict] = []
-        dict_sq_cur: dict | None = None
-        for lno, ln in enumerate(path_sq_tr.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-            if not ln.strip():
-                continue
-            try:
-                dict_o = json.loads(ln)
-            except json.JSONDecodeError:
-                continue
-            ts_o = parse_iso_ts(str(dict_o.get("created_at") or ""))
-            if before_ts > 0.0 and ts_o > before_ts:
-                break
-            st_o = str(dict_o.get("type", ""))
-            if st_o == "USER_INPUT":
-                ut = extract_user_text(str(dict_o.get("content") or ""))
-                if ut:
-                    dict_sq_cur = {
-                        "turn_idx": len(lsq_turn) + 1,
-                        "u_text": ut,
-                        "lreply_no_tc": [],
-                        "lreply_all": [],
-                    }
-                    lsq_turn.append(dict_sq_cur)
-            elif st_o == "PLANNER_RESPONSE" and dict_sq_cur is not None:
-                txt_o = str(dict_o.get("content") or "").strip()
-                ltc_o = dict_o.get("tool_calls") or []
-                if txt_o:
-                    dict_sq_cur["lreply_all"].append((lno, txt_o))
-                    if not ltc_o:
-                        dict_sq_cur["lreply_no_tc"].append((lno, txt_o))
-        lsq_clean = []
-        for dict_st in lsq_turn:
-            _, at = pick_turn_reply(dict_st["lreply_no_tc"], dict_st["lreply_all"])
-            lsq_clean.append({"turn_idx": dict_st["turn_idx"], "u_text": dict_st["u_text"], "a_text": at})
-        if lsq_clean:
-            lside_out.append({"id": dict_sq["id"], "title": dict_sq["title"], "lturn": lsq_clean})
+    # Extract /btw side-question sessions via shared primitive.
+    lside_out = atl.extract_side_questions(path_brain, cid, before_ts=before_ts, include_empty=True)
 
     # Extract subagents spawned before cutoff.
     lsub_out: list[dict] = []
@@ -655,7 +525,6 @@ def extract_generic_transcript(path_tr: Path, before_ts: float = 0.0) -> dict:
         if stype == "session_meta":
             harness = "codex"
             continue
-        # Claude Code JSONL schema: type in ('user', 'assistant') with message.content.
         if stype in ("user", "assistant") and isinstance(dict_obj.get("message"), dict):
             harness = "claude_code"
             msg = dict_obj["message"]
@@ -669,11 +538,16 @@ def extract_generic_transcript(path_tr: Path, before_ts: float = 0.0) -> dict:
             if not s_txt:
                 continue
             if stype == "user":
-                dict_cur = {"turn_idx": len(lturn) + 1, "step_index": len(lturn) + 1, "created_at": s_ts, "u_text": s_txt, "a_text": ""}
+                dict_cur = {
+                    "turn_idx": len(lturn) + 1,
+                    "step_index": len(lturn) + 1,
+                    "created_at": s_ts,
+                    "u_text": s_txt,
+                    "a_text": "",
+                }
                 lturn.append(dict_cur)
             elif dict_cur is not None:
                 dict_cur["a_text"] = s_txt
-        # Codex JSONL schema: response_item / payload.role in ('user', 'assistant').
         elif stype == "response_item" and isinstance(dict_obj.get("payload"), dict):
             harness = "codex"
             payload = dict_obj["payload"]
@@ -685,7 +559,13 @@ def extract_generic_transcript(path_tr: Path, before_ts: float = 0.0) -> dict:
             if not s_txt:
                 continue
             if role == "user":
-                dict_cur = {"turn_idx": len(lturn) + 1, "step_index": len(lturn) + 1, "created_at": s_ts, "u_text": s_txt, "a_text": ""}
+                dict_cur = {
+                    "turn_idx": len(lturn) + 1,
+                    "step_index": len(lturn) + 1,
+                    "created_at": s_ts,
+                    "u_text": s_txt,
+                    "a_text": "",
+                }
                 lturn.append(dict_cur)
             elif role == "assistant" and dict_cur is not None:
                 dict_cur["a_text"] = s_txt
@@ -742,53 +622,67 @@ def get_existing_deja_notes(
     path_notes: Path | None = None,
     set_forgotten: set[str] | None = None,
     max_items: int = MAX_DEJA_INDEX_ITEMS,
-) -> list[str]:
-    """Read a compact index of active deja notes.jsonl entries to prevent duplicate deja proposals."""
-    if path_notes is None:
-        s_appdata = os.environ.get("APPDATA")
-        if s_appdata:
-            path_notes = Path(s_appdata) / "deja" / "notes.jsonl"
-        else:
-            path_cand_mac = Path.home() / "Library" / "Application Support" / "deja" / "notes.jsonl"
-            path_cand_lin = Path.home() / ".local" / "share" / "deja" / "notes.jsonl"
-            path_notes = path_cand_mac if path_cand_mac.is_file() else path_cand_lin
-    if not path_notes.is_file():
-        return []
-
-    set_skip = set_forgotten
-    if set_skip is None:
-        set_skip = set()
-        path_deja = Path(r"D:\software\ai\deja-vu\deja.exe")
-        cmd = [str(path_deja) if path_deja.exists() else "deja", "forget", "--list"]
-        try:
-            proc = subprocess.run(
-                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3
-            )
-            for ln in proc.stdout.splitlines():
-                s_ln = ln.strip()
-                if s_ln.startswith("deja:deja-") and "suppresses nothing" not in s_ln:
-                    set_skip.add(s_ln.split("\t", 1)[0].split()[0])
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-
+    before_ts: float = 0.0,
+) -> tuple[list[str], int]:
+    """Read a compact tail slice of active deja notes.jsonl entries and return (lines, total_active_count)."""
+    lrec = atl.get_deja_notes(path_notes=path_notes, set_forgotten=set_forgotten, before_ts=before_ts)
     lout: list[str] = []
-    for line_no, ln in enumerate(path_notes.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-        if not ln.strip():
+    for dict_r in lrec:
+        s_txt = re.sub(r"\s+", " ", dict_r["text"]).strip()[:120]
+        bucket_tag = f" | ⚠️同桶{dict_r['bucket_cnt']}条" if dict_r["bucket_cnt"] > 1 else ""
+        lout.append(f"[{dict_r['day_str']}] ({dict_r['proj']} | L{dict_r['line_no']}{bucket_tag}) {s_txt}")
+    return lout[-max_items:], len(lout)
+
+
+def _harvest_diff_lines(lraw_d: list[str], is_snap: bool) -> list[str]:
+    """Extract all verbatim inline annotations (uncapped) plus bounded context diff hunks from one git show."""
+    lsnip: list[str] = []
+    lanno_only: list[str] = []
+    cur_file = ""
+    snip_truncated = False
+    idx_d = 0
+    while idx_d < len(lraw_d):
+        dln = lraw_d[idx_d]
+        idx_d += 1
+        if dln.startswith("+++ b/"):
+            cur_file = dln[6:]
             continue
-        try:
-            dict_n = json.loads(ln)
-        except json.JSONDecodeError:
+        if dln.startswith(("+++ ", "--- ")):
             continue
-        raw_ts = str(dict_n.get("ts") or "")
-        ts_val = parse_iso_ts(raw_ts)
-        day_str = datetime.fromtimestamp(ts_val).strftime("%Y-%m-%d") if ts_val > 0 else raw_ts[:10]
-        proj = str(dict_n.get("project") or "-")
-        note_key = f"deja:deja-{day_str}-{proj.replace('/', '-')}"
-        if note_key in set_skip:
+        if not dln.startswith(("+", "-")):
             continue
-        txt = re.sub(r"\s+", " ", str(dict_n.get("text") or "")).strip()[:120]
-        lout.append(f"[{day_str}] ({proj} | L{line_no}) {txt}")
-    return lout[-max_items:]
+        # Always harvest every verbatim inline annotation across the entire commit regardless of snip cap.
+        for m_a in RE_INLINE_ANNO.finditer(dln):
+            s_hit = f"[{cur_file}] {dln[0]} {m_a.group(1).strip()}"
+            if s_hit not in lanno_only:
+                lanno_only.append(s_hit)
+        if snip_truncated:
+            continue
+        if not is_snap and not RE_INLINE_ANNO.search(dln):
+            continue
+        if (
+            dln.startswith("-")
+            and idx_d < len(lraw_d)
+            and lraw_d[idx_d].startswith("+")
+            and not lraw_d[idx_d].startswith("+++ ")
+            and (len(dln) > 260 or len(lraw_d[idx_d]) > 260)
+        ):
+            plus_ln = lraw_d[idx_d]
+            # Harvest inline annotations on the paired '+' line BEFORE consuming it with idx_d += 1.
+            for m_a in RE_INLINE_ANNO.finditer(plus_ln):
+                s_hit = f"[{cur_file}] + {m_a.group(1).strip()}"
+                if s_hit not in lanno_only:
+                    lanno_only.append(s_hit)
+            s_o_win, s_n_win = extract_changed_window(dln[1:], plus_ln[1:])
+            idx_d += 1
+            lsnip.append(f"[{cur_file}] -{s_o_win}")
+            lsnip.append(f"[{cur_file}] +{s_n_win}")
+        else:
+            lsnip.append(f"[{cur_file}] {dln[:280]}")
+        if len(lsnip) >= MAX_GIT_DIFF_LINES_PER_COMMIT:
+            lsnip.append("...[本提交上下文 diff 片段已截断，其余行内批注仍已全文摘录]")
+            snip_truncated = True
+    return (["# [行内批注全文摘录]"] + lanno_only if lanno_only else []) + lsnip
 
 
 def extract_git_evidence(
@@ -834,45 +728,7 @@ def extract_git_evidence(
             )
             if p_diff.returncode != 0 or not p_diff.stdout:
                 continue
-            lsnip: list[str] = []
-            lanno_only: list[str] = []
-            cur_file = ""
-            lraw_d = p_diff.stdout.splitlines()
-            idx_d = 0
-            while idx_d < len(lraw_d):
-                dln = lraw_d[idx_d]
-                idx_d += 1
-                if dln.startswith("+++ b/"):
-                    cur_file = dln[6:]
-                    continue
-                if dln.startswith(("+++ ", "--- ")):
-                    continue
-                if dln.startswith(("+", "-")):
-                    # Always harvest every verbatim inline annotation span regardless of paragraph length.
-                    for m_a in RE_INLINE_ANNO.finditer(dln):
-                        s_hit = f"[{cur_file}] {dln[0]} {m_a.group(1).strip()}"
-                        if s_hit not in lanno_only:
-                            lanno_only.append(s_hit)
-                    if not is_snap and not RE_INLINE_ANNO.search(dln):
-                        continue
-                    # For paired long single-line Markdown edits, emit the actual differing window instead of prefix.
-                    if (
-                        dln.startswith("-")
-                        and idx_d < len(lraw_d)
-                        and lraw_d[idx_d].startswith("+")
-                        and not lraw_d[idx_d].startswith("+++ ")
-                        and (len(dln) > 260 or len(lraw_d[idx_d]) > 260)
-                    ):
-                        s_o_win, s_n_win = extract_changed_window(dln[1:], lraw_d[idx_d][1:])
-                        idx_d += 1
-                        lsnip.append(f"[{cur_file}] -{s_o_win}")
-                        lsnip.append(f"[{cur_file}] +{s_n_win}")
-                    else:
-                        lsnip.append(f"[{cur_file}] {dln[:280]}")
-                    if len(lsnip) >= MAX_GIT_DIFF_LINES_PER_COMMIT:
-                        lsnip.append("...[本提交 diff 片段已截断]")
-                        break
-            lcombined = (["# [行内批注全文摘录]"] + lanno_only if lanno_only else []) + lsnip
+            lcombined = _harvest_diff_lines(p_diff.stdout.splitlines(), is_snap=is_snap)
             if lcombined:
                 total_diff_lines += len(lcombined)
                 lanno_hunk.append(
@@ -904,6 +760,40 @@ def extract_git_evidence(
     return lres
 
 
+def allocate_utf8_budgets(lbytes: list[int], total_budget: int, min_cap: int = 1200) -> int:
+    """Compute a water-filling UTF-8 byte cap so short replies stay lossless and only oversized replies trim.
+
+    Args:
+        lbytes: UTF-8 byte lengths of all assistant replies.
+        total_budget: Available total UTF-8 bytes for all assistant replies.
+        min_cap: Minimum floor byte cap per trimmed reply.
+
+    Returns:
+        0 if all replies fit losslessly; otherwise the per-reply UTF-8 byte cap.
+    """
+    if not lbytes or sum(lbytes) <= total_budget:
+        return 0
+    lsorted = sorted(lbytes)
+    n_tot = len(lsorted)
+    rem = max(total_budget, min_cap * n_tot)
+    for idx, val in enumerate(lsorted):
+        n_left = n_tot - idx
+        fair = rem // n_left
+        if val <= fair:
+            rem -= val
+        else:
+            return max(min_cap, fair)
+    return 0
+
+
+def truncate_utf8_bytes(s_text: str, max_bytes: int) -> str:
+    """Truncate a string cleanly on UTF-8 character boundaries within max_bytes."""
+    raw = s_text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return s_text
+    return raw[:max_bytes].decode("utf-8", errors="ignore").rstrip() + "\n...[A回复过长已截断]"
+
+
 def build_evidence_markdown(
     lsess: list[dict],
     lgit: list[dict],
@@ -911,6 +801,7 @@ def build_evidence_markdown(
     max_step: int,
     s_before_ts: str,
     ldeja_notes: list[str] | None = None,
+    deja_total_count: int = 0,
 ) -> str:
     """Render all 6 structured evidence blocks within max_bytes, preserving 100% of User/UI comments//btw."""
     lline: list[str] = [
@@ -957,7 +848,7 @@ def build_evidence_markdown(
                 lline.append(f"  - step {st_e}: {msg_e}")
         lline.append("")
 
-    # Block 3: /btw side-question sessions (placed ahead of long dialogue so it is never truncated).
+    # Block 2: /btw side-question sessions (placed ahead of long dialogue so it is never truncated).
     lline.append("## 2. `/btw` 旁路提问记录")
     has_side = False
     for dict_s in lsess:
@@ -977,7 +868,7 @@ def build_evidence_markdown(
         lline.append("- (本会话无 `side_question_cascade_ids` 旁路记录)")
         lline.append("")
 
-    # Block 4: Subagent summaries.
+    # Block 3: Subagent summaries.
     lline.append("## 3. 附挂子代理汇报与已读规范")
     has_sub = False
     for dict_s in lsess:
@@ -997,7 +888,7 @@ def build_evidence_markdown(
         lline.append("- (无附挂子代理)")
         lline.append("")
 
-    # Block 5: Git timeline & annotation snapshots.
+    # Block 4: Git timeline & annotation snapshots.
     lline.append("## 4. 会话时间窗 Git 提交与行内批注快照")
     if not lgit:
         lline.append("- (未检测到关联 Git 仓库或时间窗内无提交)")
@@ -1017,46 +908,50 @@ def build_evidence_markdown(
                 lline.append(f"  - `{u_ln}`")
         lline.append("")
 
-    # Block 6: Special touched files reminder.
+    # Block 5: Special touched files reminder & recent deja index.
     lspecial_all: list[str] = []
     for dict_s in lsess:
         for fp in dict_s["lspecial"]:
             if fp not in lspecial_all:
                 lspecial_all.append(fp)
-    lline.append("## 5. 触达的特殊文档提醒（按需另查）与近期有效 `deja` 笔记索引（去重用）")
+    lline.append("## 5. 触达的特殊文档提醒（按需另查）与近期有效 `deja` 笔记索引（去重参考）")
     if lspecial_all:
         for fp in lspecial_all:
             lline.append(f"- `{fp}`")
     else:
         lline.append("- (无 `.docx`/`.pptx`/`.pdf`/`inbox.md` 触达记录)")
     if ldeja_notes:
-        lline.append(f"- 近期有效 `deja` 笔记（末 {len(ldeja_notes)} 条，拟落 `deja` 前必先查重）：")
+        n_tot_show = deja_total_count or len(ldeja_notes)
+        lline.append(
+            f"- 近期有效 `deja` 笔记（仅末 {len(ldeja_notes)} / 总 {n_tot_show} 条；拟落 `deja` 前仍**必须**跑 `deja(mode=\"recall\")` 覆盖早期记录）："
+        )
         for s_note in ldeja_notes:
             lline.append(f"  - {s_note}")
     lline.append("")
 
-    # Block 2: Full lossless U+A main dialogue (soft-trim assistant prose ONLY if budget exceeded).
+    # Block 6: Full lossless U+A main dialogue (water-filling UTF-8 trim on assistant prose ONLY if exceeded).
     lline.append("## 6. 主对话无损记录（含 `<USER_REQUEST>` 前 UI 批注）")
     head_bytes = len("\n".join(lline).encode("utf-8"))
     rem_bytes = max(30_000, max_bytes - head_bytes)
 
-    total_a_chars = sum(len(t["a_text"]) for s in lsess for t in s["lturn"])
     total_u_bytes = sum(len(t["u_text"].encode("utf-8")) + 80 for s in lsess for t in s["lturn"])
     avail_a_bytes = max(12_000, rem_bytes - total_u_bytes)
-    # Keep full assistant text whenever budget permits; otherwise cap per-turn assistant reply gracefully.
-    a_cap = 0
-    if total_a_chars * 2 > avail_a_bytes:
-        n_turns = max(1, sum(len(s["lturn"]) for s in lsess))
-        a_cap = max(600, int(avail_a_bytes / (n_turns * 2.0)))
+    la_bytes = [len(t["a_text"].encode("utf-8")) for s in lsess for t in s["lturn"]]
+    a_cap_bytes = allocate_utf8_budgets(la_bytes, avail_a_bytes)
 
     for dict_s in lsess:
-        lline.append(f"### 会话 `{dict_s['id'][:8]}` 对话正文" + (f"（A 回复按单轮 ≤{a_cap} 字压缩，U 与 UI 批注 100% 无损）" if a_cap else "（U+A 100% 无损）"))
+        hdr_note = (
+            f"（A 回复按水填充 ≤{a_cap_bytes} UTF-8 字节裁剪，短回复与 U/UI 批注 100% 无损）"
+            if a_cap_bytes
+            else "（U+A 100% 无损）"
+        )
+        lline.append(f"### 会话 `{dict_s['id'][:8]}` 对话正文{hdr_note}")
         for dict_t in dict_s["lturn"]:
             lline.append(f"#### Turn {dict_t['turn_idx']} (step {dict_t['step_index']}, {dict_t['created_at']})")
             lline.append(f"**User**:\n{dict_t['u_text']}")
             s_a = dict_t["a_text"]
-            if a_cap and len(s_a) > a_cap:
-                s_a = s_a[:a_cap].rstrip() + "\n...[A回复过长已截断]"
+            if a_cap_bytes and len(s_a.encode("utf-8")) > a_cap_bytes:
+                s_a = truncate_utf8_bytes(s_a, a_cap_bytes)
             if s_a:
                 lline.append(f"**Assistant**:\n{s_a}")
             lline.append("")
@@ -1065,7 +960,7 @@ def build_evidence_markdown(
 
 
 def run_self_test() -> None:
-    """Run assert-based unit tests for UI comments, /btw pbtxt, checkpoints, and max_step cutoffs."""
+    """Run assert-based unit tests covering UI comments, /btw, GENERIC exit_code, diff annotations, and UTF-8 budgets."""
     print("================ ▶️ 运行 dump_session_evidence.py 自测 ================")
 
     # 1. Preserve UI comments before <USER_REQUEST> and @[Quote] block inside metadata.
@@ -1082,7 +977,7 @@ def run_self_test() -> None:
     assert "做这个修改" in out_ui and "原始引用内容" in out_ui, f"正文或引用丢失: {out_ui}"
     print("✅ 测试 1：UI 文件/图片批注与 @[Quote] 完整保留")
 
-    # 2. Parse pbtxt /btw side questions, checkpoint eviction, and max_step isolation.
+    # 2. Parse pbtxt /btw, checkpoints, always_on (with BOM), compact double-quoted paths, and GENERIC exit_code accuracy.
     with tempfile.TemporaryDirectory() as tmp:
         path_app = Path(tmp)
         cid_main = "11111111-1111-1111-1111-111111111111"
@@ -1095,18 +990,26 @@ def run_self_test() -> None:
         )
         path_always_rule = path_app / ".agents" / "rules" / "always-rule.md"
         path_always_rule.parent.mkdir(parents=True, exist_ok=True)
-        path_always_rule.write_text("---\ntrigger: always_on\ndescription: test\n---\n# always\n", encoding="utf-8")
+        path_always_rule.write_text("---\ntrigger: always_on\ndescription: test\n---\n# always\n", encoding="utf-8-sig")
 
-        path_main_tr = path_app / "brain" / cid_main / ".system_generated" / "logs" / "transcript_full.jsonl"
+        path_main_tr = path_app / "brain" / cid_main / ".system_generated" / "logs" / "transcript.jsonl"
         path_main_tr.parent.mkdir(parents=True)
         lrec_main = [
             {"step_index": 1, "type": "USER_INPUT", "created_at": "2026-12-19T10:00:00Z", "content": "<USER_REQUEST>改一下</USER_REQUEST>"},
             {"step_index": 2, "type": "PLANNER_RESPONSE", "created_at": "2026-12-19T10:01:00Z", "content": "", "tool_calls": [
-                {"name": "read_file", "args": {"Path": "f:/proj/.agents/rules/style.md"}},
-                {"name": "read_file", "args": {"Path": str(path_always_rule)}},
-                {"name": "run_command", "args": {"CommandLine": "python broken.py"}},
+                {"name": "read_file", "args": {"Path": '"F:\\\\fake-repo\\\\agy\\\\rules\\\\model-rule.md"'}},
+                {"name": "read_file", "args": {"Path": json.dumps(str(path_always_rule))}},
+                {"name": "run_command", "args": {"CommandLine": '"python broken.py"'}},
             ]},
-            {"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": "2026-12-19T10:01:05Z", "content": "Command exited with code 1.\n\nCommand output:\nSyntaxError: invalid syntax\n"},
+            # False-positive bait: read_file output (no exit_code) containing literal "Command exited with code 1."
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": "2026-12-19T10:01:02Z",
+             "content": "Created At: 2026-12-19\nCompleted At: 2026-12-19\nShowing lines 1-5\n1: Command exited with code 1.\n"},
+            # Real command failure with integer exit_code=1.
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "exit_code": 1, "created_at": "2026-12-19T10:01:05Z",
+             "content": "Command exited with code 1.\n\nCommand output:\nSyntaxError: invalid syntax\n"},
+            # Successful command whose stdout prints "Command exited with code 1." must NOT be flagged.
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "exit_code": 0, "created_at": "2026-12-19T10:01:06Z",
+             "content": "Command output:\nfixture text Command exited with code 1.\n"},
             {"step_index": 3, "type": "CHECKPOINT", "created_at": "2026-12-19T10:02:00Z"},
             {"step_index": 4, "type": "USER_INPUT", "created_at": "2026-12-19T10:03:00Z", "content": "<USER_REQUEST>截断后不应出现</USER_REQUEST>"},
         ]
@@ -1123,31 +1026,46 @@ def run_self_test() -> None:
         dict_s = extract_antigravity_session(path_app, cid_main, max_step=3)
         assert len(dict_s["lturn"]) == 1, f"max_step 截断失效: {dict_s['lturn']}"
         dict_by_path = {Path(x["path"]).name: x for x in dict_s["lloaded"]}
-        assert dict_by_path["style.md"]["evicted_by_checkpoints"] == 1, dict_by_path
+        assert "model-rule.md" in dict_by_path and dict_by_path["model-rule.md"]["evicted_by_checkpoints"] == 1, dict_by_path
         assert dict_by_path["always-rule.md"]["always_on"] is True and dict_by_path["always-rule.md"]["evicted_by_checkpoints"] == 0, dict_by_path
-        assert any("exit=1: SyntaxError" in msg for _, msg in dict_s["lerror"]), dict_s["lerror"]
+        assert len(dict_s["lerror"]) == 1 and "exit=1: SyntaxError" in dict_s["lerror"][0][1] and "run_command(python broken.py)" in dict_s["lerror"][0][1], dict_s["lerror"]
         assert len(dict_s["lside"]) == 1 and "旁路里定的硬规则" in dict_s["lside"][0]["lturn"][0]["u_text"], "旁路抽取失效"
-        print("✅ 测试 2：pbtxt /btw 旁路、CHECKPOINT 驱逐、always_on 识别、非零退出码抓取与 max_step 截断全部通过")
+        print("✅ 测试 2：compact 引号解包、BOM always_on、exit_code 精准防误报与 /btw 抽取全部通过")
 
-    # 3. Verify changed-window extraction preserves mid-paragraph inline annotations.
+    # 3. Verify paired long-line diff captures '+' inline annotations AND annotations beyond 80-line snip cap.
     s_pre = "A" * 300
     s_old_p = s_pre + " original sentence here " + "B" * 300
     s_new_p = s_pre + " ==original sentence==%%批注：请改短句%% " + "B" * 300
-    w_old, w_new = extract_changed_window(s_old_p, s_new_p, pad=40)
-    assert "%%批注：请改短句%%" in w_new and len(w_new) <= 360, f"长段变更窗口截断失效: {w_new}"
-    print("✅ 测试 3：长单行段落变更窗口与行内批注完整保留")
+    ldiff = ["+++ b/draft.md", "-" + s_old_p, "+" + s_new_p] + [f"+line {i}" for i in range(95)] + ["+尾部 %%批注：第96行也要抓到%%"]
+    lharv = _harvest_diff_lines(ldiff, is_snap=True)
+    s_joined = "\n".join(lharv)
+    assert "%%批注：请改短句%%" in s_joined and "%%批注：第96行也要抓到%%" in s_joined, lharv
+    print("✅ 测试 3：长单行配对 + 行批注与超 80 行尾部批注全文无损摘录通过")
 
-    # 4. Verify active deja notes index skips tombstones and keeps line numbers.
+    # 4. Verify active deja notes index skips tombstones, respects before_ts, and keeps bucket tags.
     with tempfile.TemporaryDirectory() as tmp_d:
         path_dn = Path(tmp_d) / "notes.jsonl"
         path_dn.write_text(
             json.dumps({"ts": "2026-12-18T02:00:00Z", "project": "scratch/ai_agent", "text": "旧已作废条目"}) + "\n"
-            + json.dumps({"ts": "2026-12-19T02:00:00Z", "project": "scratch/ai_agent", "text": "有效缓存坑条目"}) + "\n",
+            + json.dumps({"ts": "2026-12-19T02:00:00Z", "project": "scratch/ai_agent", "text": "有效缓存坑条目"}) + "\n"
+            + json.dumps({"ts": "2026-12-20T02:00:00Z", "project": "scratch/ai_agent", "text": "未来条目"}) + "\n",
             encoding="utf-8",
         )
-        ldn = get_existing_deja_notes(path_dn, set_forgotten={"deja:deja-2026-12-18-scratch-ai_agent"})
-        assert len(ldn) == 1 and "L2)" in ldn[0] and "有效缓存坑条目" in ldn[0], ldn
-        print("✅ 测试 4：已有有效 deja 笔记索引提取与作废过滤通过")
+        ldn, tot = get_existing_deja_notes(
+            path_dn,
+            set_forgotten={"deja:deja-2026-12-18-scratch-ai_agent"},
+            before_ts=parse_iso_ts("2026-12-19T12:00:00Z"),
+        )
+        assert tot == 1 and len(ldn) == 1 and "L2)" in ldn[0] and "有效缓存坑条目" in ldn[0], (ldn, tot)
+        print("✅ 测试 4：deja 索引作废过滤与 before_ts 时间窗隔离通过")
+
+    # 5. Verify UTF-8 water-filling budget preserves short turns while trimming only oversized turns.
+    cap = allocate_utf8_budgets([300, 400, 20000, 20000], total_budget=10_000, min_cap=1200)
+    assert cap == 4650, cap
+    s_trim = truncate_utf8_bytes("中" * 2000, 300)
+    assert len(s_trim.split("\n")[0].encode("utf-8")) <= 300 and "[A回复过长已截断]" in s_trim, s_trim
+    assert RE_SPECIAL_IN_CMD.search("python /home/pj/paper/draft.docx") is not None
+    print("✅ 测试 5：UTF-8 水填充配额与跨平台特殊文件路径正则通过")
 
     print("🎉 自测全部通过")
 
@@ -1230,7 +1148,7 @@ def main(largv: list[str] | None = None) -> None:
 
     ### main
     lgit = extract_git_evidence(lpath_repo, ts_min, ts_max, include_uncommitted=include_uncommitted)
-    ldeja_notes = get_existing_deja_notes() if include_uncommitted else []
+    ldeja_notes, deja_total = get_existing_deja_notes(before_ts=before_ts)
     md_out = build_evidence_markdown(
         lsess,
         lgit,
@@ -1238,6 +1156,7 @@ def main(largv: list[str] | None = None) -> None:
         max_step=args.max_step,
         s_before_ts=args.before_ts,
         ldeja_notes=ldeja_notes,
+        deja_total_count=deja_total,
     )
 
     if args.out:

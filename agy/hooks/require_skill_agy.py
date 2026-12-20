@@ -142,9 +142,15 @@ def get_required_skill(path_target, dict_gate):
     return lskill
 
 
+def is_test_fixture_file(path_target):
+    """单测脚本（test_*.py / *_test.py）常含规则夹具字符串，豁免内容门禁。"""
+    name = str(path_target).replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
+
+
 def get_content_gated_skill(path_target, text_content, dict_content_gate):
     """返回该写入目标按内容特征命中的 skill 名列表。"""
-    if not text_content or not dict_content_gate:
+    if not text_content or not dict_content_gate or is_test_fixture_file(path_target):
         return []
     target = str(path_target).replace("\\", "/")
     lskill = []

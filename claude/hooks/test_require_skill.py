@@ -299,5 +299,17 @@ for idx, safe_md in enumerate(["F:/x/ai-guide/README.md", "F:/x/ai-guide/2026122
     assert code == 0, (safe_md, code, err)
 print("✅ p-response-letter 与 p-article-polishing 精准路径门禁生效，普通 .md 不误拦")
 
-print("🎉 28/28 通过")
+# 29. 单测脚本（test_*.py / *_test.py）豁免 content_gates，但仍走 p-code-style 路径门禁
+for idx, test_py in enumerate(["F:/core/codex-config/claude/hooks/test_require_skill.py", "F:/proj/parser_test.py"]):
+    code, err = run_hook(
+        "Write",
+        test_py,
+        f"s32-{idx}",
+        content="#!/bin/bash\n#SBATCH -p gpu\nfrom docx import Document\nimport matplotlib.pyplot as plt\n",
+    )
+    assert code == 2 and "p-code-style" in err, (test_py, code, err)
+    assert all(sk not in err for sk in ("p-hpc-workflow", "p-md2word", "officecli", "p-plot-figure")), (test_py, err)
+print("✅ test_*.py / *_test.py 豁免 content_gates（仍保留 p-code-style）")
+
+print("🎉 29/29 通过")
 ### to here

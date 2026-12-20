@@ -295,7 +295,21 @@ def check_skill_gate():
         )
         assert r_md_safe == {}, r_md_safe
 
-    print("✅ require_skill_agy 全部 12 项逻辑、内容门禁与压缩重置断言通过")
+        # 13. test_*.py / *_test.py 豁免 content_gates（防单测夹具误拦），仍保留 p-code-style 路径门禁
+        for idx, test_py in enumerate(["F:/core/codex-config/agy/hooks/test_agy_tools.py", "F:/proj/hook_test.py"]):
+            r_test_py = rsg.check_tool_call(
+                {"conversationId": f"conv-13-{idx}", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+                 "toolCall": {"name": "write_file", "args": {
+                     "Path": test_py,
+                     "Content": "#SBATCH -p gpu\nfrom docx import Document\nimport matplotlib.pyplot as plt\n",
+                 }}},
+                path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+            )
+            reason = r_test_py.get("reason", "")
+            assert r_test_py.get("decision") == "deny" and "p-code-style" in reason, (test_py, r_test_py)
+            assert all(sk not in reason for sk in ("p-hpc-workflow", "p-md2word", "officecli", "p-plot-figure")), (test_py, reason)
+
+    print("✅ require_skill_agy 全部 13 项逻辑、内容门禁与压缩重置断言通过")
 
 
 def check_cli_contracts():

@@ -1,6 +1,6 @@
 ---
 name: p-agent-doc-writing
-description: "ALWAYS invoke BEFORE substantively writing or restructuring an agent instruction file — SKILL.md, AGENTS.md, CLAUDE.md, .claude/rules/*.md. Do NOT rewrite such a file without loading this skill first. Do NOT invoke for ordinary Markdown docs, reports, or README edits. 触发：写或改 skill、调 description、调整 agent 指令分层、写 AGENTS.md/CLAUDE.md 规则。"
+description: "ALWAYS invoke BEFORE substantively writing or restructuring an agent instruction file — SKILL.md, AGENTS.md, CLAUDE.md, GEMINI.md, .claude/rules/*.md, .agents/rules/*.md. Do NOT rewrite such a file without loading this skill first. Do NOT invoke for ordinary Markdown docs, reports, or README edits. 触发：写或改 skill、调 description、调整 agent 指令分层、写 AGENTS.md/CLAUDE.md/.agents/rules 规则。"
 ---
 
 # Agent 指令编写

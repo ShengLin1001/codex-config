@@ -9,10 +9,13 @@ Functions:
     calc_step_usd: Compute equivalent USD cost for one sanitized step using agy-quota-hub pricing.json.
     summarize_transcript: Split transcript.jsonl by USER_INPUT phases and tally models, tokens, USD, errors, and edits.
     get_subagents_and_window: Query child subagents and recent root sessions from conversation_summaries.db.
-    audit_touched_artifacts: Run AutoDream hygiene checks on touched rules plus JSON/BOM checks on notes.jsonl and sidecar.json.
+    audit_touched_artifacts: Run AutoDream hygiene checks plus JSON/BOM and real-disk notes.jsonl length checks.
+    split_subagent_costs: Separate Phase 1 automatic subagent costs from Phase 2+ human-confirmation subagent costs.
     run_audit: Orchestrate read-only audit report printing.
-    run_self_test: Assert-based self-check covering log parsing, pricing, and multi-phase transcript summary.
+    run_self_test: Assert-based self-check covering escaping, send_message dedupe, phase cost split, and notes checks.
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -23,7 +26,20 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+for _path_lib_dir in (
+    Path(__file__).resolve().parents[2] / "p-learn" / "scripts",
+    Path.home() / ".gemini" / "config" / "skills" / "p-learn" / "scripts",
+    Path(r"F:\core\codex-config\skills-using\root\p-learn\scripts"),
+):
+    if (_path_lib_dir / "agy_transcript_lib.py").is_file():
+        if str(_path_lib_dir) not in sys.path:
+            sys.path.insert(0, str(_path_lib_dir))
+        break
+
+import agy_transcript_lib as atl  # noqa: E402
+
 TZ_CST = timezone(timedelta(hours=8))
+DEJA_HARD_CAP = 260
 RE_TRIGGER_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[schedule\] Triggering command:")
 RE_CONVID_LINE = re.compile(r'"conversationId"\s*:\s*"([0-9a-f-]{36})"')
 
@@ -148,7 +164,6 @@ def resolve_target_run(lrun: list[dict], conv_id: str | None, date_cst: str | No
         for dict_r in reversed(lrun):
             if dict_r["conv_id"].lower().startswith(prefix):
                 return dict_r["conv_id"], dict_r
-        # Allow passing a full UUID that is not in events/sidecar.log (e.g., manual test run).
         if len(prefix) == 36:
             return prefix, None
         fail(f"在 events/ 与 sidecar.log 中未匹配到前缀为 {conv_id} 的会话，请传完整 36 位 UUID")
@@ -180,14 +195,52 @@ def calc_step_usd(dict_step: dict, dict_pricing: dict) -> float:
     ) / 1_000_000.0
 
 
+def _get_tc_arg(
+    dict_args: dict,
+    lfull_tc: list[dict],
+    tc_idx: int,
+    expected_name: str,
+    arg_key: str,
+):
+    """Unconditionally prefer unescaped args from transcript_full.jsonl at tc_idx; decode compact fallback otherwise."""
+    if tc_idx < len(lfull_tc) and lfull_tc[tc_idx].get("name") == expected_name:
+        val_full = (lfull_tc[tc_idx].get("args") or {}).get(arg_key)
+        if val_full is not None:
+            return val_full
+    raw = dict_args.get(arg_key)
+    if isinstance(raw, str):
+        return atl.decode_compact_arg(raw)
+    return raw
+
+
+def _extract_call_mcp_deja_q(raw_margs) -> str | None:
+    """Extract deja remember 'q' text from call_mcp_tool Arguments (dict or JSON string)."""
+    if isinstance(raw_margs, dict):
+        if "remember" in str(raw_margs.get("mode") or ""):
+            return str(raw_margs.get("q") or "").strip()
+        return None
+    if isinstance(raw_margs, str):
+        s_dec = atl.decode_compact_arg(raw_margs)
+        try:
+            obj = json.loads(s_dec)
+            if isinstance(obj, dict) and "remember" in str(obj.get("mode") or ""):
+                return str(obj.get("q") or "").strip()
+        except ValueError:
+            pass
+        if "remember" in s_dec:
+            return s_dec
+    return None
+
+
 def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract_step_fn) -> dict:
-    """Parse transcript.jsonl (+ transcript_full.jsonl for send_message) by USER_INPUT phases."""
+    """Parse transcript.jsonl (+ transcript_full.jsonl by exact tc_idx) into phases, costs, errors, and writes."""
     path_t = path_brain / cid / ".system_generated" / "logs" / "transcript.jsonl"
     path_f = path_brain / cid / ".system_generated" / "logs" / "transcript_full.jsonl"
     if not path_t.exists():
         fail(f"找不到会话日志：{path_t}")
     lline = path_t.read_text(encoding="utf-8", errors="replace").splitlines()
-    lfull = path_f.read_text(encoding="utf-8", errors="replace").splitlines() if path_f.exists() else lline
+    has_full = path_f.exists()
+    lfull = path_f.read_text(encoding="utf-8", errors="replace").splitlines() if has_full else []
 
     phase = 0
     dict_phases: dict[int, dict] = {}
@@ -196,6 +249,7 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
     lremember: list[str] = []
     lremember_over: list[tuple[int, str]] = []
     lsend_msg: list[str] = []
+    lpending_ops: list[tuple[str, str]] = []
     expect_deja_cli = False
 
     def _ensure_phase(p_idx: int) -> dict:
@@ -215,30 +269,60 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
             },
         )
 
+    def _commit_op(kind: str, val: str) -> None:
+        if kind == "edit":
+            if val and val not in lpath_edited:
+                lpath_edited.append(val)
+        elif kind == "remember":
+            if val:
+                lremember.append(val[:160])
+                if len(val) > DEJA_HARD_CAP:
+                    lremember_over.append((len(val), val[:90]))
+
+    def _flush_pending() -> None:
+        while lpending_ops:
+            kind, val = lpending_ops.pop(0)
+            _commit_op(kind, val)
+
     for idx, raw_ln in enumerate(lline, 1):
         if not raw_ln.strip():
             continue
         dict_rec = json.loads(raw_ln)
         step_type = str(dict_rec.get("type") or "")
         ts = str(dict_rec.get("created_at") or "")
+        dict_frec = json.loads(lfull[idx - 1]) if (has_full and idx <= len(lfull)) else None
+
         if step_type == "USER_INPUT":
+            _flush_pending()
             expect_deja_cli = False
             phase += 1
             dict_p = _ensure_phase(phase)
-            raw_full = json.loads(lfull[idx - 1]).get("content") if idx <= len(lfull) else dict_rec.get("content")
+            raw_full = dict_frec.get("content") if dict_frec is not None else dict_rec.get("content")
             m_req = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", str(raw_full or ""), re.S)
             u_txt = (m_req.group(1) if m_req else str(raw_full or "")).strip()
             dict_p["user_text"] = re.sub(r"\s+", " ", u_txt)[:140]
             if not dict_p["t_start"]:
                 dict_p["t_start"] = ts
+            dict_p["t_end"] = ts
+            continue
+
         if dict_rec.get("error"):
             lerror.append({"phase": phase, "line": idx, "ts": ts, "error": str(dict_rec.get("error"))[:220]})
-        if step_type == "GENERIC" and expect_deja_cli and dict_rec.get("exit_code") == 0:
-            # Only count successful CLI outputs matching "deja: remembered" so failed retries and --help never inflate counts.
-            raw_cli = json.loads(lfull[idx - 1]).get("content") if idx <= len(lfull) else dict_rec.get("content")
-            for hit in re.findall(r"deja:\s*remembered[^\r\n]*", str(raw_cli or "")):
-                lremember.append(f"[CLI] {hit.strip()}"[:160])
+
+        if step_type == "GENERIC":
+            is_failed = bool(dict_rec.get("error")) or dict_rec.get("status") == "ERROR"
+            if lpending_ops:
+                kind, val = lpending_ops.pop(0)
+                if not is_failed:
+                    _commit_op(kind, val)
+            if expect_deja_cli and dict_rec.get("exit_code") == 0:
+                raw_cli = dict_frec.get("content") if dict_frec is not None else dict_rec.get("content")
+                for hit in re.findall(r"deja:\s*remembered[^\r\n]*", str(raw_cli or "")):
+                    lremember.append(f"[CLI] {hit.strip()}"[:160])
+            continue
+
         if step_type == "PLANNER_RESPONSE":
+            _flush_pending()
             expect_deja_cli = False
             dict_step = extract_step_fn(dict_rec, "app", cid)
             if dict_step:
@@ -253,50 +337,34 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
                 dict_p["cr_tokens"] += int(dict_step.get("cache_read_tokens") or 0)
                 dict_p["out_tokens"] += int(dict_step.get("output_tokens") or 0)
                 dict_p["usd"] += calc_step_usd(dict_step, dict_pricing)
-            lfull_tc = (json.loads(lfull[idx - 1]).get("tool_calls") or []) if idx <= len(lfull) else []
+            lfull_tc = (dict_frec.get("tool_calls") or []) if dict_frec is not None else []
             for tc_idx, tc in enumerate(dict_rec.get("tool_calls") or []):
                 name = str(tc.get("name") or "")
                 dict_args = tc.get("args") or {}
                 if name in ("edit_file", "write_file"):
-                    target = str(dict_args.get("Path") or "").strip('"')
-                    if target and target not in lpath_edited:
-                        lpath_edited.append(target)
+                    target = str(_get_tc_arg(dict_args, lfull_tc, tc_idx, name, "Path") or "").strip()
+                    lpending_ops.append(("edit", target))
                 elif name == "mcp_deja_deja" and "remember" in str(dict_args.get("mode") or ""):
-                    s_q = str(dict_args.get("q") or "").strip('"')
-                    if tc_idx < len(lfull_tc) and lfull_tc[tc_idx].get("name") == "mcp_deja_deja":
-                        s_fq = str((lfull_tc[tc_idx].get("args") or {}).get("q") or "").strip('"')
-                        if len(s_fq) > len(s_q):
-                            s_q = s_fq
-                    lremember.append(s_q[:160])
-                    if len(s_q) > 220:
-                        lremember_over.append((len(s_q), s_q[:90]))
+                    s_q = str(_get_tc_arg(dict_args, lfull_tc, tc_idx, name, "q") or "").strip()
+                    lpending_ops.append(("remember", s_q))
                 elif name == "call_mcp_tool" and "deja" in str(dict_args.get("ServerName") or "").lower():
-                    raw_margs = dict_args.get("Arguments")
-                    if isinstance(raw_margs, dict) and "remember" in str(raw_margs.get("mode") or ""):
-                        s_q = str(raw_margs.get("q") or "").strip('"')
-                        lremember.append(s_q[:160])
-                        if len(s_q) > 220:
-                            lremember_over.append((len(s_q), s_q[:90]))
-                    elif isinstance(raw_margs, str) and "remember" in raw_margs:
-                        lremember.append(raw_margs.strip('"')[:160])
+                    raw_margs = _get_tc_arg(dict_args, lfull_tc, tc_idx, name, "Arguments")
+                    s_q = _extract_call_mcp_deja_q(raw_margs)
+                    lpending_ops.append(("remember", s_q or ""))
                 elif name == "run_command":
-                    # Read full CommandLine from transcript_full.jsonl because long inline scripts truncate in transcript.jsonl.
-                    cmd_str = str(dict_args.get("CommandLine") or "")
-                    if idx <= len(lfull):
-                        dict_frec = json.loads(lfull[idx - 1])
-                        for ftc in dict_frec.get("tool_calls") or []:
-                            if ftc.get("name") == "run_command":
-                                cmd_str += "\n" + str((ftc.get("args") or {}).get("CommandLine") or "")
+                    cmd_str = str(_get_tc_arg(dict_args, lfull_tc, tc_idx, name, "CommandLine") or "")
                     if re.search(r"\bdeja(?:\.exe)?\b", cmd_str, re.I) and re.search(r"\bremember\b", cmd_str, re.I):
                         expect_deja_cli = True
+                    lpending_ops.append(("other", ""))
                 elif name == "send_message":
-                    if idx <= len(lfull):
-                        dict_frec = json.loads(lfull[idx - 1])
-                        for ftc in dict_frec.get("tool_calls") or []:
-                            if ftc.get("name") == "send_message":
-                                msg = str((ftc.get("args") or {}).get("Message") or "").strip()
-                                if msg:
-                                    lsend_msg.append(msg)
+                    msg = str(_get_tc_arg(dict_args, lfull_tc, tc_idx, name, "Message") or "").strip()
+                    if msg:
+                        lsend_msg.append(msg)
+                    lpending_ops.append(("other", ""))
+                else:
+                    lpending_ops.append(("other", ""))
+    _flush_pending()
+
     lphase = [dict_phases[k] for k in sorted(dict_phases)]
     return {
         "cid": cid,
@@ -358,8 +426,31 @@ def get_subagents_and_window(path_db: Path, cid: str, trigger_ts: float) -> tupl
     return lsub, lwin
 
 
-def audit_touched_artifacts(lpath_edited: list[str], path_notes: Path, path_sidecar: Path, check_rule_fn) -> dict:
-    """Run AutoDream checks on edited .agents/rules/*.md plus JSON/BOM validation on notes.jsonl and sidecar.json."""
+def split_subagent_costs(dict_main: dict, lsub_sum: list[dict]) -> tuple[float, float]:
+    """Split subagent USD into Phase 1 (automatic) vs Phase 2+ (manual follow-up) by start timestamp."""
+    lphase = dict_main.get("lphase") or []
+    phase2_start_ts = atl.parse_iso_ts(lphase[1]["t_start"]) if len(lphase) >= 2 else 0.0
+    sub_p1 = 0.0
+    sub_later = 0.0
+    for dict_s in lsub_sum:
+        slp = dict_s.get("lphase") or []
+        sub_ts = atl.parse_iso_ts(slp[0]["t_start"]) if slp and slp[0].get("t_start") else atl.parse_iso_ts(str(dict_s.get("mtime") or ""))
+        if phase2_start_ts > 0.0 and sub_ts >= phase2_start_ts - 1.0:
+            sub_later += float(dict_s["total_usd"])
+        else:
+            sub_p1 += float(dict_s["total_usd"])
+    return sub_p1, sub_later
+
+
+def audit_touched_artifacts(
+    lpath_edited: list[str],
+    path_notes: Path,
+    path_sidecar: Path,
+    check_rule_fn,
+    win_start_ts: float = 0.0,
+    win_end_ts: float = 0.0,
+) -> dict:
+    """Run AutoDream checks on edited .agents/rules/*.md plus JSON/BOM and real-disk notes.jsonl length checks."""
     lrule_res: list[dict] = []
     for raw_p in lpath_edited:
         path_f = Path(raw_p)
@@ -371,7 +462,7 @@ def audit_touched_artifacts(lpath_edited: list[str], path_notes: Path, path_side
             dict_res = check_rule_fn(path_f)
             lrule_res.append({"path": str(path_f), "exists": True, "bom": has_bom, "audit": dict_res})
 
-    dict_notes = {"exists": path_notes.exists(), "lines": 0, "bom": False, "lbad": []}
+    dict_notes = {"exists": path_notes.exists(), "lines": 0, "bom": False, "lbad": [], "lsession_over": [], "session_count": 0}
     if path_notes.exists():
         raw_n = path_notes.read_bytes()
         dict_notes["bom"] = raw_n.startswith(b"\xef\xbb\xbf")
@@ -379,9 +470,17 @@ def audit_touched_artifacts(lpath_edited: list[str], path_notes: Path, path_side
         dict_notes["lines"] = len(lln)
         for i, ln in enumerate(lln, 1):
             try:
-                json.loads(ln)
+                dict_obj = json.loads(ln)
             except json.JSONDecodeError as exc:
                 dict_notes["lbad"].append(f"L{i}:{exc}")
+                continue
+            if win_start_ts > 0.0 and win_end_ts > 0.0:
+                ts_n = atl.parse_iso_ts(str(dict_obj.get("ts") or ""))
+                if (win_start_ts - 5.0) <= ts_n <= (win_end_ts + 120.0):
+                    dict_notes["session_count"] += 1
+                    s_txt = str(dict_obj.get("text") or "").strip()
+                    if len(s_txt) > DEJA_HARD_CAP:
+                        dict_notes["lsession_over"].append((i, len(s_txt), s_txt[:90]))
 
     dict_sc = {"exists": path_sidecar.exists(), "bom": False, "valid": False, "grants": 0}
     if path_sidecar.exists():
@@ -420,7 +519,17 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
         {**meta, **summarize_transcript(path_brain, meta["id"], dict_pricing, sync_usage.extract_sanitized_step)}
         for meta in lsub_meta
     ]
-    dict_art = audit_touched_artifacts(dict_main["lpath_edited"], srs.get_notes_path(), path_sidecar, srs.check_rule_hygiene)
+    lphase = dict_main["lphase"]
+    win_start_ts = atl.parse_iso_ts(lphase[0]["t_start"]) if lphase else 0.0
+    win_end_ts = atl.parse_iso_ts(lphase[-1]["t_end"]) if lphase else 0.0
+    dict_art = audit_touched_artifacts(
+        dict_main["lpath_edited"],
+        srs.get_notes_path(),
+        path_sidecar,
+        srs.check_rule_hygiene,
+        win_start_ts=win_start_ts,
+        win_end_ts=win_end_ts,
+    )
     ### to here
 
     ### main
@@ -428,10 +537,11 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
     trig_str = f"{dict_run['trigger_utc']} UTC (CST {dict_run['date_cst']})" if dict_run else "(手动指定)"
     print(f"📍 目标会话 : {target_cid} | 触发: {trig_str}")
 
-    first_phase_usd = dict_main["lphase"][0]["usd"] if dict_main["lphase"] else 0.0
-    sub_total_usd = sum(s["total_usd"] for s in lsub_sum)
+    first_phase_usd = lphase[0]["usd"] if lphase else 0.0
+    sub_p1_usd, sub_later_usd = split_subagent_costs(dict_main, lsub_sum)
+    sub_total_usd = sub_p1_usd + sub_later_usd
     print("\n--- 1. 主会话分阶段（首轮 08:00 定时 / Run Now 巡检 vs 后续人工确认轮） ---")
-    for dict_p in dict_main["lphase"]:
+    for dict_p in lphase:
         print(
             f"  Phase {dict_p['phase']} ({dict_p['t_start']} .. {dict_p['t_end']}): "
             f"turns={dict_p['turns']}, models={dict_p['dict_models']}, "
@@ -456,10 +566,11 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
             preview = msg if show_review else (msg[:600] + ("..." if len(msg) > 600 else ""))
             print(f"    [send_message #{idx_m} ({len(msg)} chars)]\n{preview}")
 
+    later_sub_part = f"（含后续轮子代理 ${sub_later_usd:.4f}）" if sub_later_usd > 0 else ""
     print(
-        f"\n💰 费用汇总 : 首轮自动巡检 = ${first_phase_usd + sub_total_usd:.4f} "
-        f"(主首轮 ${first_phase_usd:.4f} + 子代理 ${sub_total_usd:.4f}) | "
-        f"全会话累计 = ${dict_main['total_usd'] + sub_total_usd:.4f}"
+        f"\n💰 费用汇总 : 首轮自动巡检 = ${first_phase_usd + sub_p1_usd:.4f} "
+        f"(主首轮 ${first_phase_usd:.4f} + 首轮子代理 ${sub_p1_usd:.4f}) | "
+        f"全会话累计 = ${dict_main['total_usd'] + sub_total_usd:.4f}{later_sub_part}"
     )
 
     print(f"\n--- 3. 报错统计（主 {len(dict_main['lerror'])} / 子 {sum(len(s['lerror']) for s in lsub_sum)}） ---")
@@ -495,11 +606,14 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
     dict_n = dict_art["notes"]
     dict_sc = dict_art["sidecar"]
     print(f"  {'✅' if dict_n['exists'] and not dict_n['bom'] and not dict_n['lbad'] else '❌'} notes.jsonl: lines={dict_n['lines']}, bom={dict_n['bom']}, bad={dict_n['lbad']}")
-    if dict_main.get("lremember_over"):
+    if dict_n["lsession_over"]:
+        for lno, n_len, s_prev in dict_n["lsession_over"]:
+            print(f"  ⚠️  实盘 notes.jsonl L{lno} 超 {DEJA_HARD_CAP} 字硬上限 ({n_len} 字): {s_prev}...")
+    elif dict_main.get("lremember_over"):
         for n_len, s_prev in dict_main["lremember_over"]:
-            print(f"  ⚠️  deja 写入超 220 字上限 ({n_len} 字): {s_prev}...")
-    elif dict_main["lremember"]:
-        print(f"  ✅ 本轮写入的 {len(dict_main['lremember'])} 条 deja 笔记均 <= 220 字")
+            print(f"  ⚠️  deja 写入超 {DEJA_HARD_CAP} 字硬上限 ({n_len} 字): {s_prev}...")
+    elif dict_main["lremember"] or dict_n["session_count"]:
+        print(f"  ✅ 本轮写入的 deja 笔记实盘字数均 <= {DEJA_HARD_CAP} 字")
     print(f"  {'✅' if dict_sc['valid'] and not dict_sc['bom'] else '❌'} sidecar.json: valid={dict_sc['valid']}, bom={dict_sc['bom']}, grants={dict_sc['grants']}")
 
     print(f"\n--- 5. 触发窗口周边会话（前24h ~ 后15m，共 {len(lwin)} 条，供漏扫与竞态核对） ---")
@@ -511,7 +625,7 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
 
 
 def run_self_test() -> int:
-    """Assert-based self-check for sidecar.log parsing, pricing, and multi-phase transcript summary."""
+    """Assert-based self-check covering escaping immunity, send_message dedupe, phase cost split, and notes checks."""
     with tempfile.TemporaryDirectory() as tmp_dir:
         path_tmp = Path(tmp_dir)
         path_log = path_tmp / "sidecar.log"
@@ -531,7 +645,6 @@ def run_self_test() -> int:
         assert len(lrun) == 2 and lrun[1]["date_cst"] == "2026-12-08", lrun
         path_events_tmp = path_tmp / "events"
         path_events_tmp.mkdir(parents=True, exist_ok=True)
-        # Verify events/*.json merges with sidecar.log and captures newer Run Now runs missing from sidecar.log.
         ts_ms_ev = int(datetime(2026, 12, 9, 0, 5, 0, tzinfo=timezone.utc).timestamp() * 1000)
         (path_events_tmp / "20261209_080500_33333333.json").write_text(
             json.dumps(
@@ -557,10 +670,15 @@ def run_self_test() -> int:
         usd = calc_step_usd({"model": "gemini-4-neon-xhigh", "input_tokens": 100_000, "cache_read_tokens": 1_000_000, "output_tokens": 10_000}, dict_pricing)
         assert abs(usd - (0.30 + 0.15 + 0.15)) < 1e-9, usd
 
+        # Verify: 255-char Windows path note (265 escaped in compact transcript.jsonl) MUST NOT false-flag > 260;
+        # 270-char note MUST flag; 2 parallel send_message calls MUST emit 2 entries (not 4); failed edit_file is dropped.
         cid = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
         path_logs = path_tmp / cid / ".system_generated" / "logs"
         path_logs.mkdir(parents=True, exist_ok=True)
-        lrec = [
+        q_ok_real = (r"F:\a\b\c\d\e\f\g\h\i\j" + "字" * (255 - 22))
+        assert len(q_ok_real) == 255 and len(json.dumps(q_ok_real)) > 265
+        q_over_real = "超" * 270
+        lrec_compact = [
             {"type": "USER_INPUT", "created_at": "2026-12-08T12:00:17Z", "content": "<USER_REQUEST>run</USER_REQUEST>"},
             {
                 "type": "PLANNER_RESPONSE",
@@ -570,24 +688,21 @@ def run_self_test() -> int:
                 "cache_read_tokens": 0,
                 "output_tokens": 10_000,
                 "tool_calls": [
-                    {"name": "edit_file", "args": {"Path": '"F:/demo/.agents/rules/a.md"'}},
-                    {"name": "mcp_deja_deja", "args": {"mode": '"remember"', "q": '"' + ("超" * 230) + '"'}},
-                    {"name": "run_command", "args": {"CommandLine": '"deja remember --help"'}},
+                    {"name": "edit_file", "args": {"Path": json.dumps(r"F:\demo\.agents\rules\ok.md")}},
+                    {"name": "edit_file", "args": {"Path": json.dumps(r"F:\demo\.agents\rules\denied.md")}},
+                    {"name": "mcp_deja_deja", "args": {"mode": '"remember"', "q": json.dumps(q_ok_real)}},
+                    {"name": "mcp_deja_deja", "args": {"mode": '"remember"', "q": json.dumps(q_over_real)}},
+                    {"name": "send_message", "args": {"Message": '"m1"'}},
+                    {"name": "send_message", "args": {"Message": '"m2"'}},
                 ],
             },
-            {"type": "GENERIC", "created_at": "2026-12-08T12:00:18Z", "exit_code": 0, "content": "Usage:\n  deja remember \"text\""},
-            {"type": "GENERIC", "created_at": "2026-12-08T12:00:19Z", "error": "sample hook deny"},
+            {"type": "GENERIC", "created_at": "2026-12-08T12:00:18Z", "status": "DONE", "content": "ok"},
+            {"type": "GENERIC", "created_at": "2026-12-08T12:00:18Z", "status": "ERROR", "error": "hook deny"},
+            {"type": "GENERIC", "created_at": "2026-12-08T12:00:18Z", "status": "DONE", "content": "ok"},
+            {"type": "GENERIC", "created_at": "2026-12-08T12:00:18Z", "status": "DONE", "content": "ok"},
+            {"type": "GENERIC", "created_at": "2026-12-08T12:00:18Z", "status": "DONE", "content": "ok"},
+            {"type": "GENERIC", "created_at": "2026-12-08T12:00:18Z", "status": "DONE", "content": "ok"},
             {"type": "USER_INPUT", "created_at": "2026-12-09T07:55:00Z", "content": "<USER_REQUEST>确认执行</USER_REQUEST>"},
-            {
-                "type": "PLANNER_RESPONSE",
-                "created_at": "2026-12-09T07:55:03Z",
-                "model": "gemini-4-neon-xhigh",
-                "input_tokens": 10_000,
-                "cache_read_tokens": 0,
-                "output_tokens": 1_000,
-                "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"python -c \'deja remember\'"'}}],
-            },
-            {"type": "GENERIC", "created_at": "2026-12-09T07:55:04Z", "exit_code": 1, "content": "AssertionError: Too long"},
             {
                 "type": "PLANNER_RESPONSE",
                 "created_at": "2026-12-09T07:55:05Z",
@@ -601,10 +716,23 @@ def run_self_test() -> int:
                 "type": "GENERIC",
                 "created_at": "2026-12-09T07:55:06Z",
                 "exit_code": 0,
-                "content": "Command output:\ndeja: remembered under scratch/sys_ops — ok\ndeja: remembered under scratch/ai_agent — ok\n",
+                "content": "Command output:\ndeja: remembered under scratch/sys_ops — ok\n",
             },
         ]
-        (path_logs / "transcript.jsonl").write_text("\n".join(json.dumps(r) for r in lrec) + "\n", encoding="utf-8")
+        lrec_full = list(lrec_compact)
+        lrec_full[1] = {
+            **lrec_compact[1],
+            "tool_calls": [
+                {"name": "edit_file", "args": {"Path": r"F:\demo\.agents\rules\ok.md"}},
+                {"name": "edit_file", "args": {"Path": r"F:\demo\.agents\rules\denied.md"}},
+                {"name": "mcp_deja_deja", "args": {"mode": "remember", "q": q_ok_real}},
+                {"name": "mcp_deja_deja", "args": {"mode": "remember", "q": q_over_real}},
+                {"name": "send_message", "args": {"Message": "full_msg_1"}},
+                {"name": "send_message", "args": {"Message": "full_msg_2"}},
+            ],
+        }
+        (path_logs / "transcript.jsonl").write_text("\n".join(json.dumps(r) for r in lrec_compact) + "\n", encoding="utf-8")
+        (path_logs / "transcript_full.jsonl").write_text("\n".join(json.dumps(r) for r in lrec_full) + "\n", encoding="utf-8")
 
         def _fake_extract(rec, _kind, _cid):
             return {
@@ -615,10 +743,35 @@ def run_self_test() -> int:
             }
 
         dict_sum = summarize_transcript(path_tmp, cid, dict_pricing, _fake_extract)
-        assert len(dict_sum["lphase"]) == 2 and dict_sum["total_turns"] == 3, dict_sum
-        assert len(dict_sum["lerror"]) == 1 and dict_sum["lpath_edited"] == ["F:/demo/.agents/rules/a.md"], dict_sum
-        assert len(dict_sum["lremember"]) == 3, dict_sum
-        assert len(dict_sum["lremember_over"]) == 1 and dict_sum["lremember_over"][0][0] == 230, dict_sum
+        assert dict_sum["lpath_edited"] == [r"F:\demo\.agents\rules\ok.md"], dict_sum["lpath_edited"]
+        assert dict_sum["lsend_msg"] == ["full_msg_1", "full_msg_2"], dict_sum["lsend_msg"]
+        assert len(dict_sum["lremember_over"]) == 1 and dict_sum["lremember_over"][0][0] == 270, dict_sum["lremember_over"]
+
+        # Verify Phase 1 vs Phase 2 subagent cost split and real-disk notes.jsonl window check.
+        p1_usd, p2_usd = split_subagent_costs(
+            dict_sum,
+            [
+                {"total_usd": 1.25, "lphase": [{"t_start": "2026-12-08T12:00:20Z"}]},
+                {"total_usd": 0.75, "lphase": [{"t_start": "2026-12-09T07:55:10Z"}]},
+            ],
+        )
+        assert abs(p1_usd - 1.25) < 1e-9 and abs(p2_usd - 0.75) < 1e-9, (p1_usd, p2_usd)
+
+        path_notes_sim = path_tmp / "notes.jsonl"
+        path_notes_sim.write_text(
+            json.dumps({"ts": "2026-12-09T07:55:06Z", "project": "scratch/sys_ops", "text": "长" * 275}) + "\n",
+            encoding="utf-8",
+        )
+        dict_art = audit_touched_artifacts(
+            [],
+            path_notes_sim,
+            path_tmp / "missing_sidecar.json",
+            lambda _p: {},
+            win_start_ts=atl.parse_iso_ts("2026-12-08T12:00:17Z"),
+            win_end_ts=atl.parse_iso_ts("2026-12-09T07:55:06Z"),
+        )
+        assert len(dict_art["notes"]["lsession_over"]) == 1 and dict_art["notes"]["lsession_over"][0][1] == 275, dict_art["notes"]
+
     print("✅ audit_hygiene_run 自检全部通过")
     return 0
 

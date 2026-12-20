@@ -23,7 +23,7 @@ description: "Use ONLY when the user asks to audit, reflect on, or distill reusa
 
 ## 2. 四类根因诊断与防线升级（禁止无脑加规则）
 
-对每条候选问题先用 `deja(mode="recall")` 核验是否跨会话复发（`≥2 次`），再严格归入一类：
+对每条候选问题先用 `deja(mode="recall")` 核验是否跨会话复发（`≥2 次`；无 `deja` MCP 的端如 `zcm6` 回落 `deja` CLI 或明示跳过查重），再严格归入一类：
 
 1. **R1 缺失**：现有规则/Skill/`deja` 确实未写 → 按最小作用域落盘。
 2. **R2 送达失效**：早就写了但未生效（`description` 漏触发、`CHECKPOINT` 压缩后被清出未重读、委派子代理未透传、或写错在相邻 Skill）→ 修触发词、补子代理透传规范、改 `always_on` 或接入 `gate.json`，**绝不重复抄写同一条规则**。
@@ -36,8 +36,8 @@ description: "Use ONLY when the user asks to audit, reflect on, or distill reusa
    `编号 | 现象与原文/批注证据 | 复发与根因 (R1–R4) | 拟落点 | 精确改法（含删旧/配对项）`
 2. 五路分流与硬红线：
    - **丢弃**：一次性任务细节或已解决的偶发操作（显式列出不记理由，防规则膨胀）。
-   - **`deja` 记忆**：低频坑或环境事实（目标 `<= 180` 字、硬上限 `<= 220` 字；拟落 `deja` 前必核对证据包已有 `deja` 笔记索引或跑 `deja(mode="recall")` 确认不重复；**单点归属**：已落规则或 Skill 严禁重复写 `deja`）。
+   - **`deja` 记忆**：低频坑或环境事实（目标 `<= 200` 字、硬上限 `<= 260` 字；引用已有规则或脚本优先写文件名，不贴冗长绝对路径；拟落 `deja` 前**必须**跑 `deja(mode="recall")` 查重，证据包仅含近期末段索引，无 `deja` MCP 的端明示跳过；**单点归属**：已落规则或 Skill 严禁重复写 `deja`）。
    - **项目规则**：`<workspace>/.agents/rules/*.md` 或项目 `AGENTS.md`，严守 `<= 60` 行且 `<= 8 KB`（超限同步提议删旧/拆分）；注意 `agy` 向上发现遇嵌套 `.git` 即止。
    - **上游 Skill / 全局规则**：**一律改单一真源 `F:\core\codex-config\`（`zcm6`：`~/mysoft/pei/codex-config`），严禁直改 `~/.gemini/config/` / `~/.claude/skills/` / `~/.agents/skills/` 副本**；进常驻规则须过晋升三门槛（跨会话 ≥2 次或红线、不可 1 秒现查、最小作用域）。
    - **确定性防线**：`gate.json` 门禁、校验脚本或交付前强制检查命令。
-3. 等用户逐项勾批后再执行：若用户延迟数小时后才批复，动手前先核对 `latest-hygiene.md` 修改时间与 `codex-config` 近 3 笔 `git log`，已被定时任务合并落地的项直接跳过防并发冲突；改指令文件前加载 `p-agent-doc-writing`，改脚本/代码前加载 `p-code-style`；涉及 `codex-config` 时最后按用户指示提交并跑 `pei_ai_univ_sync.py` 同步多端。全部批复项落盘验收完成后，在终回复末尾固定附 `<!-- p-learn:settled -->` 供 `daily-memory-hygiene` 精准跳过已闭环旧轮。
+3. 等用户逐项勾批后再执行：若用户延迟数小时后才批复，动手前先核对 `latest-hygiene.md` 修改时间与 `codex-config` 近 3 笔 `git log`，已被定时任务合并落地的项直接跳过防并发冲突；改指令文件前加载 `p-agent-doc-writing`，改脚本/代码前加载 `p-code-style`；涉及 `codex-config` 时最后按用户指示提交并跑 `pei_ai_univ_sync.py` 同步多端。全部批复项落盘验收完成后，在终回复 Fuyu 状态灯（`✓`/`↩`）的**上一行独占一整行**附 `<!-- p-learn:settled -->`（不加反引号、不在代码块内；跨会话 `-cid id1,id2` 串查闭环时附短 ID，如 `<!-- p-learn:settled:id1,id2 -->`），供 `daily-memory-hygiene` 精准跳过已闭环旧轮。
