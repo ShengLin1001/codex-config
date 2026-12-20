@@ -160,6 +160,21 @@ LIST_UPRIGHT_SUBSCRIPT_FIXES = [
 ]
 
 
+# Shared scalar prefix map reused by sibling md2word_manuscript.py to prevent drift (e.g. \sim -> ~)
+DICT_SCALAR_PREFIX = {
+    "-": "\u2212",
+    "\u2212": "\u2212",
+    "+": "+",
+    "<": "< ",
+    ">": "> ",
+    r"\ge": "\u2265 ",
+    r"\geq": "\u2265 ",
+    r"\le": "\u2264 ",
+    r"\leq": "\u2264 ",
+    r"\sim": "~",
+}
+
+
 def fail(msg: str) -> None:
     """Print standardized error message and abort."""
     print(f"❌ ERROR: {msg}")
@@ -194,6 +209,12 @@ def resolve_tex_color(
         if is_closing_line:
             return RGB_RED_CLOSING
         return RGB_RED_DIFF if keep_diff_red else fallback
+    if low == "#0b8043":
+        if is_closing_line and not keep_diff_red:
+            return RGB_RED_CLOSING
+        if not keep_diff_red:
+            return fallback
+        return RGBColor(0x0B, 0x80, 0x43)
     if low in ("#0070c0", "blue"):
         return RGB_BLUE_QUOTE
     if low == "#2f5496":
@@ -415,19 +436,7 @@ def emit_plain_body_math(
     num = m.group("num") or ""
     suffix = m.group("suffix") or ""
 
-    dict_prefix = {
-        "-": "\u2212",
-        "\u2212": "\u2212",
-        "+": "+",
-        "<": "< ",
-        ">": "> ",
-        r"\ge": "\u2265 ",
-        r"\geq": "\u2265 ",
-        r"\le": "\u2264 ",
-        r"\leq": "\u2264 ",
-        r"\sim": "~",
-    }
-    p_txt = dict_prefix.get(prefix, prefix)
+    p_txt = DICT_SCALAR_PREFIX.get(prefix, prefix)
     num_txt = re.sub(r"\s*\\text\{([\u2013\-])\}\s*", r"\1", num)
     emit_safe_text(para, p_txt + num_txt, color=color, bold=bold, italic=italic, underline=underline)
 

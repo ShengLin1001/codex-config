@@ -35,7 +35,7 @@ def check_skill_gate():
             [
                 "p-code-style", "p-plot-figure", "p-agent-doc-writing", "p-git-commit",
                 "p-windows-desktop", "p-android-phone", "p-edge-browser", "p-hpc-workflow", "officecli",
-                "p-daily-memory-hygiene", "p-md2word",
+                "p-daily-memory-hygiene", "p-md2word", "p-response-letter", "p-article-polishing",
             ],
         )
         path_tx = path_tmp / "transcript.jsonl"
@@ -265,7 +265,37 @@ def check_skill_gate():
             )
             assert r_oc_safe == {}, (benign_cmd, r_oc_safe)
 
-    print("✅ require_skill_agy 全部 11 项逻辑、内容门禁与压缩重置断言通过")
+        # 12. p-response-letter 与 p-article-polishing 精准路径拦截，普通 README/ai-guide 不误拦
+        for idx, rl_path in enumerate([
+            "F:/proj/response_letter/Response_Letter_JMRT.md",
+            "F:/proj/notes/rebuttal_v2.md",
+        ]):
+            r_rl = rsg.check_tool_call(
+                {"conversationId": f"conv-12-rl-{idx}", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+                 "toolCall": {"name": "edit_file", "args": {"Path": rl_path}}},
+                path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+            )
+            assert r_rl.get("decision") == "deny" and "p-response-letter" in r_rl.get("reason", ""), (rl_path, r_rl)
+
+        for idx, ms_path in enumerate([
+            "F:/proj/manuscript/manuscript.md",
+            "F:/proj/manuscript/supplementary_material.md",
+        ]):
+            r_ms = rsg.check_tool_call(
+                {"conversationId": f"conv-12-ms-{idx}", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+                 "toolCall": {"name": "edit_file", "args": {"Path": ms_path}}},
+                path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+            )
+            assert r_ms.get("decision") == "deny" and "p-article-polishing" in r_ms.get("reason", ""), (ms_path, r_ms)
+
+        r_md_safe = rsg.check_tool_call(
+            {"conversationId": "conv-12-safe", "transcriptPath": str(path_tx), "cwd": str(path_tmp),
+             "toolCall": {"name": "write_file", "args": {"Path": "F:/proj/ai-guide/README.md", "Content": "# ok\n"}}},
+            path_gate=PATH_GATE, path_marker_dir=path_tmp, lpath_skill_root=lskill_root,
+        )
+        assert r_md_safe == {}, r_md_safe
+
+    print("✅ require_skill_agy 全部 12 项逻辑、内容门禁与压缩重置断言通过")
 
 
 def check_cli_contracts():

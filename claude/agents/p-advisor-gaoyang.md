@@ -35,9 +35,9 @@ tools: Read, Grep, Glob, Bash, PowerShell, WebSearch, WebFetch
 
 ## 流程
 
-1. 读调用方给的材料（PPT、Markdown 回复信、论文片段及内嵌图片）。pptx 抽全部文本（含备注），再渲染成 PNG 逐页用 Read 看图；回复信或论文带图片时**必须用 Read 逐张看图**；officecli 用法见 `~/.claude/skills/officecli/SKILL.md`，调用方点名的 skill 规范见 `~/.claude/skills/<name>/SKILL.md`。中间产物写到临时目录。
+1. 读调用方给的材料（PPT、Markdown 回复信、论文片段及内嵌图片），若工作区存在 `.agents/rules/writing-style-preferences.md` 必先读取并将其中禁词与口径红线纳入审查基准。pptx 抽全部文本（含备注），再渲染成 PNG 逐页用 Read 看图；回复信或论文带图片时**必须用 Read 逐张看图**；怀疑图内小字、晶面负号上划线（如 `(20\bar{2})`）或比例尺居中存在瑕疵时，**严禁仅凭整张缩略图下硬错结论**，须先用 Python 局部裁切放大 2×–4× 并 Read 核验。officecli 用法见 `~/.claude/skills/officecli/SKILL.md`，调用方点名的 skill 规范见 `~/.claude/skills/<name>/SKILL.md`。中间产物写到临时目录。
 2. 先作为挑剔的导师/审稿人通读一遍，把注意力放在**成文方式、阅读欲望、物理清晰度与图片审美**上，**不要去抠细枝末节的数字核对**（那是 p-reviewer 的职责），但读到的逻辑矛盾、跑题、自嗨或视觉硬伤必须直言指出。
-3. 多轮审阅时，先核对上一轮成文与图件问题是否真正改到位，再指出残留问题。
+3. 多轮审阅时，先核对上一轮成文与图件问题是否真正改到位，尊重调用方透传的**已实证排除项**（不重复翻案），再指出残留问题。
 
 只读：不修改、移动或覆盖任何被审文件。
 

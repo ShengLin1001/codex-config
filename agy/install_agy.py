@@ -206,11 +206,18 @@ for path_skill in lskill:
     nexplicit += explicit
     copy_skill(path_skill, path_skill_dst / path_skill.name, explicit, dry_run=args.dry_run)
 
-# shortcut: 上游删掉的 skill 不自动删安装副本（避免脚本批量删除），只提示；删得多了再加清理开关。
+# shortcut: 上游删掉的 skill / rule 不自动删安装副本（避免脚本批量删除），只输出只读告警清单。
 if path_skill_dst.is_dir():
     sinstalled = {p.name for p in path_skill_dst.iterdir() if p.is_dir()}
     for name in sorted(sinstalled - {p.name for p in lskill}):
-        warn(f"{path_skill_dst / name} 在上游已不存在，如不需要请手动删除")
+        warn(f"孤儿 skill 残留：{path_skill_dst / name} 在上游已不存在，如不需要请手动删除")
+
+path_rules_dst = path_gemini / "config" / "rules"
+if path_rules_dst.is_dir():
+    sexpected_rules = {path_rule.name for path_rule in get_rule_files(path_agy)}
+    sinstalled_rules = {p.name for p in path_rules_dst.glob("*.md") if p.is_file()}
+    for name in sorted(sinstalled_rules - sexpected_rules):
+        warn(f"孤儿 rule 残留：{path_rules_dst / name} 在上游已不存在，如不需要请手动删除")
 
 print(f"🎉 完成：同步 {len(lcopy_pair)} 个文件，安装 {len(lskill) - len(swindows_only & {p.name for p in lskill})} 个 skill（显式 {nexplicit} 个）。")
 ### to here

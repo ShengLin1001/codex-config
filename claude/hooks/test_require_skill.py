@@ -13,7 +13,8 @@ PATH_TMP = Path(tempfile.mkdtemp(prefix="skillgate-test-"))
 PATH_HOME = PATH_TMP / "home"
 for _skill in ["p-code-style", "p-plot-figure", "p-agent-doc-writing", "p-git-commit",
                "p-windows-desktop", "p-article-latex", "p-android-phone",
-               "p-edge-browser", "p-hpc-workflow", "p-daily-memory-hygiene", "p-md2word"]:
+               "p-edge-browser", "p-hpc-workflow", "p-daily-memory-hygiene", "p-md2word",
+               "p-response-letter", "p-article-polishing"]:
     (PATH_HOME / ".claude" / "skills" / _skill).mkdir(parents=True)
 
 
@@ -280,5 +281,23 @@ code, err = run_hook("Bash", "", "s30d", command="pandoc paper.md -o paper.docx"
 assert code == 2 and "p-md2word" in err, (code, err)
 print("✅ p-md2word 命中 from docx 脚本与 md2word/pandoc-docx 命令，from pptx 不误拦")
 
-print("🎉 27/27 通过")
+# 28. p-response-letter 与 p-article-polishing：精准路径命中，普通 ai-guide/README 不误拦
+for idx, rl_path in enumerate([
+    "F:/x/20261203_jmrt_review/response_letter/Response_Letter_JMRT.md",
+    "F:/x/rebuttal_round2.md",
+]):
+    code, err = run_hook("Edit", rl_path, f"s31-rl-{idx}")
+    assert code == 2 and "p-response-letter" in err and "p-article-polishing" not in err, (rl_path, code, err)
+for idx, ms_path in enumerate([
+    "F:/x/20261203_jmrt_review/manuscript/manuscript.md",
+    "F:/x/20261203_jmrt_review/manuscript/supplementary_material.md",
+]):
+    code, err = run_hook("Edit", ms_path, f"s31-ms-{idx}")
+    assert code == 2 and "p-article-polishing" in err and "p-response-letter" not in err, (ms_path, code, err)
+for idx, safe_md in enumerate(["F:/x/ai-guide/README.md", "F:/x/ai-guide/20261220-01-agy-notes.md"]):
+    code, err = run_hook("Write", safe_md, f"s31-safe-{idx}")
+    assert code == 0, (safe_md, code, err)
+print("✅ p-response-letter 与 p-article-polishing 精准路径门禁生效，普通 .md 不误拦")
+
+print("🎉 28/28 通过")
 ### to here

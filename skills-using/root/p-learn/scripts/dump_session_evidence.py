@@ -59,6 +59,8 @@ RE_INLINE_ANNO = re.compile(
     re.I,
 )
 RE_SPECIAL_IN_CMD = re.compile(r"([A-Za-z]:[/\\][^\s\"'`<>|]+?\.(?:docx|pptx|pdf))", re.I)
+RE_CMD_EXIT_NONZERO = re.compile(r"Command exited with code ([1-9]\d*)\.?")
+RE_ALWAYS_ON_FRONT = re.compile(r"^\s*trigger:\s*always_on\b", re.M)
 TUPLE_SPECIAL_SUFFIX = (".docx", ".pptx", ".pdf")
 TUPLE_SPECIAL_NAME = ("inbox.md", "prompt.md", "prompts.md")
 
@@ -241,6 +243,23 @@ def resolve_transcript_path(path_brain: Path, cid: str) -> Path | None:
     return None
 
 
+def is_always_on_rule(s_path: str) -> bool:
+    """Return True if a local .agents/rules/*.md file declares 'trigger: always_on' in YAML frontmatter."""
+    try:
+        p = Path(s_path)
+        if not p.is_file():
+            return False
+        head = p.read_text(encoding="utf-8", errors="replace")[:512]
+        if not head.startswith("---"):
+            return False
+        end_fm = head.find("\n---", 3)
+        if end_fm == -1:
+            return False
+        return bool(RE_ALWAYS_ON_FRONT.search(head[3:end_fm]))
+    except OSError:
+        return False
+
+
 def is_rule_or_skill_path(s_path: str) -> tuple[str, str] | None:
     """Classify a read_file path as ('skill', path) or ('rule', path) if applicable."""
     s_norm = str(s_path or "").replace("\\", "/")
@@ -388,12 +407,26 @@ def extract_antigravity_session(
                 lerror.append((step_idx, err.splitlines()[0][:200]))
             continue
         if stype == "GENERIC":
+            content_g = str(dict_obj.get("content") or "")
             if dict_obj.get("status") == "ERROR":
-                err = str(dict_obj.get("error") or dict_obj.get("content") or "").strip()
+                err = str(dict_obj.get("error") or content_g).strip()
                 if err and len(lerror) < MAX_ERROR_ITEMS:
                     s_ctx = f" [{lrecent_tc[-1]}]" if lrecent_tc and "denied by pre-tool hook" not in err else ""
                     lerror.append((step_idx, err.splitlines()[0][:200] + s_ctx))
-            content_g = str(dict_obj.get("content") or "")
+            else:
+                m_exit = RE_CMD_EXIT_NONZERO.search(content_g)
+                if m_exit and len(lerror) < MAX_ERROR_ITEMS:
+                    # Extract first informative non-empty error line after 'Command output:'
+                    after = content_g[m_exit.end() :]
+                    s_first = ""
+                    for ln_err in after.splitlines():
+                        s_cand = ln_err.strip()
+                        if not s_cand or s_cand == "Command output:":
+                            continue
+                        s_first = s_cand[:160]
+                        break
+                    s_ctx = f" [{lrecent_tc[-1]}]" if lrecent_tc else ""
+                    lerror.append((step_idx, f"exit={m_exit.group(1)}: {s_first or '(no output)'}{s_ctx}"))
             if "Created the following subagent:" in content_g:
                 m_cid = RE_SUBAGENT_CID.search(content_g)
                 if m_cid:
@@ -499,12 +532,14 @@ def extract_antigravity_session(
     lloaded_out: list[dict] = []
     for dict_e in dict_loaded.values():
         last_st = max(dict_e["lstep"])
-        evicted_cnt = sum(1 for cp_st in lcp_steps if cp_st > last_st)
+        always_on = dict_e["kind"] == "rule" and is_always_on_rule(dict_e["path"])
+        evicted_cnt = 0 if always_on else sum(1 for cp_st in lcp_steps if cp_st > last_st)
         lloaded_out.append(
             {
                 "kind": dict_e["kind"],
                 "path": dict_e["path"],
                 "lstep": dict_e["lstep"],
+                "always_on": always_on,
                 "evicted_by_checkpoints": evicted_cnt,
             }
         )
@@ -848,11 +883,12 @@ def build_evidence_markdown(
         if dict_s["lloaded"]:
             lline.append("- 已读取的 Skill / Rule 与压缩驱逐状态：")
             for dict_ld in dict_s["lloaded"]:
-                flag = (
-                    f" ⚠️ 末次加载后经历 {dict_ld['evicted_by_checkpoints']} 次 CHECKPOINT（可能被压缩驱逐）"
-                    if dict_ld["evicted_by_checkpoints"] > 0
-                    else " ✅ 末次加载后未再压缩"
-                )
+                if dict_ld.get("always_on"):
+                    flag = " 🔒 always_on 常驻规则（压缩后仍自动注入，不驱逐）"
+                elif dict_ld["evicted_by_checkpoints"] > 0:
+                    flag = f" ⚠️ 末次加载后经历 {dict_ld['evicted_by_checkpoints']} 次 CHECKPOINT（可能被压缩驱逐）"
+                else:
+                    flag = " ✅ 末次加载后未再压缩"
                 steps_s = ",".join(str(x) for x in dict_ld["lstep"])
                 lline.append(f"  - `[{dict_ld['kind']}]` `{dict_ld['path']}` (steps: {steps_s}){flag}")
         if dict_s["lremember"]:
@@ -997,11 +1033,20 @@ def run_self_test() -> None:
             f'side_question_titles:{{key:"{cid_sq}" value:"旁路测试"}}\n',
             encoding="utf-8",
         )
+        path_always_rule = path_app / ".agents" / "rules" / "always-rule.md"
+        path_always_rule.parent.mkdir(parents=True, exist_ok=True)
+        path_always_rule.write_text("---\ntrigger: always_on\ndescription: test\n---\n# always\n", encoding="utf-8")
+
         path_main_tr = path_app / "brain" / cid_main / ".system_generated" / "logs" / "transcript_full.jsonl"
         path_main_tr.parent.mkdir(parents=True)
         lrec_main = [
             {"step_index": 1, "type": "USER_INPUT", "created_at": "2026-12-19T10:00:00Z", "content": "<USER_REQUEST>改一下</USER_REQUEST>"},
-            {"step_index": 2, "type": "PLANNER_RESPONSE", "created_at": "2026-12-19T10:01:00Z", "content": "", "tool_calls": [{"name": "read_file", "args": {"Path": "f:/proj/.agents/rules/style.md"}}]},
+            {"step_index": 2, "type": "PLANNER_RESPONSE", "created_at": "2026-12-19T10:01:00Z", "content": "", "tool_calls": [
+                {"name": "read_file", "args": {"Path": "f:/proj/.agents/rules/style.md"}},
+                {"name": "read_file", "args": {"Path": str(path_always_rule)}},
+                {"name": "run_command", "args": {"CommandLine": "python broken.py"}},
+            ]},
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": "2026-12-19T10:01:05Z", "content": "Command exited with code 1.\n\nCommand output:\nSyntaxError: invalid syntax\n"},
             {"step_index": 3, "type": "CHECKPOINT", "created_at": "2026-12-19T10:02:00Z"},
             {"step_index": 4, "type": "USER_INPUT", "created_at": "2026-12-19T10:03:00Z", "content": "<USER_REQUEST>截断后不应出现</USER_REQUEST>"},
         ]
@@ -1017,9 +1062,12 @@ def run_self_test() -> None:
 
         dict_s = extract_antigravity_session(path_app, cid_main, max_step=3)
         assert len(dict_s["lturn"]) == 1, f"max_step 截断失效: {dict_s['lturn']}"
-        assert dict_s["lloaded"][0]["evicted_by_checkpoints"] == 1, "CHECKPOINT 驱逐统计失效"
+        dict_by_path = {Path(x["path"]).name: x for x in dict_s["lloaded"]}
+        assert dict_by_path["style.md"]["evicted_by_checkpoints"] == 1, dict_by_path
+        assert dict_by_path["always-rule.md"]["always_on"] is True and dict_by_path["always-rule.md"]["evicted_by_checkpoints"] == 0, dict_by_path
+        assert any("exit=1: SyntaxError" in msg for _, msg in dict_s["lerror"]), dict_s["lerror"]
         assert len(dict_s["lside"]) == 1 and "旁路里定的硬规则" in dict_s["lside"][0]["lturn"][0]["u_text"], "旁路抽取失效"
-        print("✅ 测试 2：pbtxt /btw 旁路、CHECKPOINT 驱逐检测与 max_step 截断全部通过")
+        print("✅ 测试 2：pbtxt /btw 旁路、CHECKPOINT 驱逐、always_on 识别、非零退出码抓取与 max_step 截断全部通过")
 
     # 3. Verify changed-window extraction preserves mid-paragraph inline annotations.
     s_pre = "A" * 300

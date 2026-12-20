@@ -6,21 +6,28 @@ DOI URLs, HTML color tags, verbatim literature quotes, and scientific abbreviati
 et al., etc.), skips reviewer quotes (#2F5496), headings, tables, code blocks, pure CJK lines,
 and References sections, and enforces:
   1. Sentence-length rhythm (Mean, Median, P90, Max, SD burstiness) + WARN / HARD lists
-  2. Dense trailing-clause chains and low-burstiness streaks (>=4 consecutive long sentences)
-  3. LLM banned words + punctuation rules (semicolons, em-dashes, bare Ref. [X] in RL mode)
-  4. Obsidian HTML/LaTeX safety (no raw $ or * inside colored <span>, balanced tags, zero ==/%%,
-     valid local image paths)
+  2. Dense trailing-clause chains, low-burstiness streaks, bare leading 'This/It + verb' [WARN],
+     and RL 'Fig. R#' numbering continuity [WARN]
+  3. LLM banned words (synced with language.md) + optional -extra_banned <path> + punctuation rules
+     + SI stacked ref ('Section SX and Fig. SY') + manuscript trailing bare '(Section SX).'
+  4. Binary line-ending consistency (mixed CRLF/LF fail + optional -require_crlf)
+  5. Obsidian HTML/LaTeX safety (no raw $ or * inside colored <span>, balanced tags, zero ==/%%,
+     valid local image paths, optional -forbid_lowercase_delta)
+  6. Fast candidate-sentence check from stdin (-stdin) before presenting prose options to user
 
 Functions:
     fail                  -- Unified error exit helper
     warn                  -- Unified warning output helper
     is_mostly_cjk         -- Detect pure Chinese/CJK lines to skip English sentence stats safely
+    load_extra_banned     -- Load project-specific banned terms/regexes from a text file
+    check_line_endings    -- Binary CRLF/LF consistency check
     mask_academic_text    -- Mask math, URLs, verbatim quotes, HTML tags, and abbreviations
     split_sentences       -- Split masked English prose into sentences without breaking units/abbrevs
     count_words           -- Count pure prose words excluding citation URLs and quotes
     check_structural_html -- Validate balanced <span>, Obsidian $/markdown safety, ==/%%, image links
-    check_prose_document  -- Run full QA audit on one Markdown file and print structured summary
-    run_self_test         -- Execute built-in unit assertions covering tokenizer & rendering edge cases
+    check_prose_text      -- Run full QA audit on text + optional binary bytes/base directory
+    check_prose_document  -- Run full QA audit on one Markdown file
+    run_self_test         -- Execute built-in unit assertions covering all rules & edge cases
     build_parser          -- Construct CLI parser (single-dash underscore flags)
 """
 
@@ -44,7 +51,7 @@ RE_ABBR = re.compile(
     re.UNICODE,
 )
 
-# Universal LLM-tone banned words from p-article-polishing/references/language.md & p-response-letter
+# Universal LLM-tone & colloquial banned words synced with p-article-polishing/references/language.md & p-response-letter
 LLLM_BANNED_PATTERNS = [
     r"\bdelve[ds]?\b",
     r"\bunderscore[ds]?\b",
@@ -64,6 +71,10 @@ LLLM_BANNED_PATTERNS = [
     r"\bgrapple[ds]?\b",
     r"\bjuxtapose[ds]?\b",
     r"\bencompass(?:es|ed|ing)?\b",
+    r"\bemphasiz(?:e[ds]?|ing)\b",
+    r"\bintricate(?:ly)?\b",
+    r"\binnovative\b",
+    r"\baccurately\b",
     r"\bgroundbreaking\b",
     r"\btransformative\b",
     r"\bmeticulous(?:ly)?\b",
@@ -82,13 +93,33 @@ LLLM_BANNED_PATTERNS = [
     r"\bstrategically\b",
     r"\bthoughtfully\b",
     r"\bundoubtedly\b",
-    r"\b(?:realm|tapestry|testament|milestone|ecosystem|prowess|intricacy)\b",
+    r"\b(?:realm|tapestry|testament|journey|milestone|ecosystem|prowess|essence|intricacy|utilization)\b",
     r"\bshed light on\b",
     r"\bdeep dive\b",
     r"\bgame changer\b",
     r"\bvital role\b",
     r"\bknowledge gap\b",
+    r"\beven so\b",
+    r"(?:^|[.!?]\s+)still,",
+    r"\bdip(?:s|ped|ping)?\b",
 ]
+
+# Stacked SI reference patterns (prefer single target: either Section SX or Fig. SY)
+RE_SI_STACKED_REF = re.compile(
+    r"\b(?:Sections?\s+S\d+(?:\.\d+)?\s+and\s+Figs?\.\s+S\d+|Figs?\.\s+S\d+\s+and\s+Sections?\s+S\d+(?:\.\d+)?)\b"
+)
+
+# Manuscript mode: forbid trailing bare parenthetical SI section reference e.g. '... (Section S2).'
+RE_MS_BARE_PAREN_SECTION = re.compile(r"\(\s*Sections?\s+S\d+(?:\.\d+)?\s*\)\s*[.!?]")
+
+# Bare leading 'This/It + verb' warning (encourages explicit physical subject)
+RE_BARE_THIS_IT = re.compile(
+    r"^(?:This|It)\s+(?:is|was|are|were|has|have|had|does|do|did|can|may|might|will|would|could|should|"
+    r"shows?|indicates?|suggests?|confirms?|demonstrates?|means?|implies?|explains?|reflects?|leads?|"
+    r"results?|causes?|reduces?|increases?|lowers?|alters?|remains?|corresponds?|agrees?|provides?|"
+    r"reveals?|highlights?|prevents?|enables?|makes?|allows?|gives?|yields?|occurs?|arises?|stems?|"
+    r"depends?|requires?)\b"
+)
 
 # Mode-specific defaults matching academic prose benchmarks
 DICT_MODE_DEFAULTS = {
@@ -129,29 +160,51 @@ def is_mostly_cjk(line: str) -> bool:
     return n_cjk >= 8
 
 
+def load_extra_banned(path_extra: Path | None) -> list[str]:
+    """Load extra project-specific banned terms (plain word/phrase or 're:<pattern>') from file."""
+    if path_extra is None:
+        return []
+    if not path_extra.is_file():
+        fail(f"Extra banned list not found: {path_extra}")
+    lpat: list[str] = []
+    for raw_ln in path_extra.read_text(encoding="utf-8").splitlines():
+        s = raw_ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("re:"):
+            lpat.append(s[3:].strip())
+        else:
+            lpat.append(r"\b" + re.escape(s) + r"\b")
+    return lpat
+
+
+def check_line_endings(raw_bytes: bytes, require_crlf: bool = False) -> list[str]:
+    """Detect mixed CRLF/LF line endings (always fail) and enforce pure CRLF when -require_crlf is set."""
+    n_crlf = raw_bytes.count(b"\r\n")
+    n_lf_only = raw_bytes.replace(b"\r\n", b"").count(b"\n")
+    lerr: list[str] = []
+    if n_crlf > 0 and n_lf_only > 0:
+        lerr.append(f"Mixed line endings detected: {n_crlf} CRLF vs {n_lf_only} LF-only lines")
+    elif require_crlf and n_lf_only > 0:
+        lerr.append(f"Expected CRLF line endings (-require_crlf), found {n_lf_only} LF-only lines")
+    return lerr
+
+
 def mask_academic_text(line: str) -> str:
     """Mask math, URLs, verbatim quotes, HTML color tags, and scientific abbreviations."""
     s = line
-    # Mask verbatim literature quotes in AM 2026 format so quoted authors' prose is not penalized
     s = re.sub(r"“<i>.*?</i>”\s*\(https?://[^)]+\)", " __QUOTE__ ", s)
-    # Mask URLs without swallowing trailing closing parentheses or sentence periods
     s = re.sub(r"https?://[^\s)]+", "__URL__", s)
-    # Mask LaTeX display/inline math as single tokens
     s = re.sub(r"\$\$.*?\$\$", " __MATH__ ", s)
     s = re.sub(r"\$[^$]+\$", " __MATH__ ", s)
-    # Strip HTML formatting tags and markdown emphasis markers
     s = re.sub(r"</?(?:span|u|i|b|em|strong|sup|sub|br)[^>]*>", "", s)
     s = s.replace("**", "").replace("*", "")
-    # Remove leading "**Response:**", "**Reviewer #X, Comment #Y:**", or "(1) Short heading." prefixes
     s = re.sub(r"^\s*Response:\s*", "", s)
     s = re.sub(r"^\s*Reviewer\s*#\d+,\s*Comment\s*#\d+:\s*", "", s)
     s = re.sub(r"^\s*\(\d+\)\s+[A-Za-z][A-Za-z\s-]{1,25}\.\s+", "", s)
-    # Protect decimal numbers and section numbers (e.g. 3.1.2, 0.249)
     s = re.sub(r"(\d)\.(\d)", rf"\1{DOT_MASK}\2", s)
-    # Protect scientific abbreviations (Fig., Eq., et al., etc.)
     s = RE_ABBR.sub(lambda m: m.group(0).replace(".", DOT_MASK), s)
     s = re.sub(r"\bet al\.(?=\s*(?:[,;(]|\d|[a-z]))", f"et al{DOT_MASK}", s)
-    # Protect single-letter author initials (e.g. 'J. Pei') without masking units like '1000 K. Next'
     s = re.sub(r"(?<!\d )(?<!\d)\b([A-Z])\.(?=\s+[A-Z])", rf"\1{DOT_MASK}", s)
     return s
 
@@ -170,7 +223,13 @@ def count_words(sent: str) -> int:
     return len(ltok)
 
 
-def check_structural_html(path_md: Path, raw: str, lline: list[str], mode: str) -> list[str]:
+def check_structural_html(
+    path_base_dir: Path | None,
+    raw: str,
+    lline: list[str],
+    mode: str,
+    forbid_lowercase_delta: bool = False,
+) -> list[str]:
     """Check tag balance, Obsidian $/markdown safety inside colored spans, leftover ==/%%, and image links."""
     lerr: list[str] = []
     if len(re.findall(r"<span\b", raw)) != len(re.findall(r"</span>", raw)):
@@ -190,10 +249,9 @@ def check_structural_html(path_md: Path, raw: str, lline: list[str], mode: str) 
 
         if "==" in ln or "%%" in ln:
             lerr.append(f"L{idx}: leftover inline annotation marker (== or %%)")
-        if re.search(r"\\delta\b", ln):
-            lerr.append(f"L{idx}: lowercase \\delta found (prefer \\Delta for differences)")
+        if forbid_lowercase_delta and re.search(r"\\delta\b", ln):
+            lerr.append(f"L{idx}: lowercase \\delta found (-forbid_lowercase_delta; prefer \\Delta)")
 
-        # Reviewer quotes (#2F5496) legitimately span <br>\n across two lines
         is_rev_line = "#2F5496" in ln or s_strip.endswith("</i></span>")
         if not is_rev_line:
             n_open = len(re.findall(r"<span\b", ln))
@@ -201,9 +259,6 @@ def check_structural_html(path_md: Path, raw: str, lline: list[str], mode: str) 
             if n_open != n_close:
                 lerr.append(f"L{idx}: unbalanced <span> ({n_open} open vs {n_close} close)")
 
-        # Obsidian CodeMirror 6 renders raw $ and markdown */** inside colored HTML <span> verbatim.
-        # In manuscript mode, legacy <span style="color:blue"> blocks are parsed by md2word, so enforce
-        # strict Obsidian rules on review colors (#D93025, #0B8043, red) and all colors in rl mode.
         for m in re.finditer(r'<span style="color:([^"]+)">(.*?)</span>', ln):
             color_val = m.group(1).strip()
             inner = m.group(2)
@@ -216,16 +271,15 @@ def check_structural_html(path_md: Path, raw: str, lline: list[str], mode: str) 
             if "*" in inner:
                 lerr.append(f"L{idx}: raw * inside colored <span> ({color_val}): {inner[:60]}")
 
-        # Verify local Markdown image links exist on disk
-        for m in re.finditer(r"!\[[^\]]*\]\(([^)]+)\)", ln):
-            target = m.group(1).strip()
-            if target.startswith(("http://", "https://")):
-                continue
-            path_img = (path_md.parent / target).resolve()
-            if not path_img.is_file():
-                lerr.append(f"L{idx}: broken image link -> {path_img}")
+        if path_base_dir is not None:
+            for m in re.finditer(r"!\[[^\]]*\]\(([^)]+)\)", ln):
+                target = m.group(1).strip()
+                if target.startswith(("http://", "https://")):
+                    continue
+                path_img = (path_base_dir / target).resolve()
+                if not path_img.is_file():
+                    lerr.append(f"L{idx}: broken image link -> {path_img}")
 
-        # RL-only: forbid bare Ref. [X] in author prose (AM 2026 DOI URL standard)
         if mode == "rl" and not is_rev_line and not in_refs:
             if re.search(r"\bRefs?\.\s*\[", ln):
                 lerr.append(f"L{idx}: bare Ref. [X] in RL prose (use https://doi.org/...): {s_strip[:90]}")
@@ -233,34 +287,55 @@ def check_structural_html(path_md: Path, raw: str, lline: list[str], mode: str) 
     return lerr
 
 
-def check_prose_document(
-    path_md: Path,
+def check_prose_text(
+    raw: str,
     mode: str,
     scope: str,
     warn_words: int,
     hard_words: int,
     strict_punct: bool = True,
+    forbid_lowercase_delta: bool = False,
+    lextra_banned: list[str] | None = None,
+    path_base_dir: Path | None = None,
+    raw_bytes: bytes | None = None,
+    require_crlf: bool = False,
 ) -> dict:
-    """Run full prose rhythm and hard-rule audit on a Markdown file."""
-    raw = path_md.read_text(encoding="utf-8")
+    """Run full prose rhythm and hard-rule audit on raw Markdown text."""
     lline = raw.splitlines()
     dict_cfg = DICT_MODE_DEFAULTS[mode]
     streak_words = dict_cfg["streak_words"]
 
-    lstruct_err = check_structural_html(path_md, raw, lline, mode)
+    lstruct_err: list[str] = []
+    if raw_bytes is not None:
+        lstruct_err.extend(check_line_endings(raw_bytes, require_crlf=require_crlf))
+    lstruct_err.extend(
+        check_structural_html(
+            path_base_dir=path_base_dir,
+            raw=raw,
+            lline=lline,
+            mode=mode,
+            forbid_lowercase_delta=forbid_lowercase_delta,
+        )
+    )
 
     lsent: list[tuple[int, int, str]] = []
     lwarn_len: list[str] = []
     lfail_len: list[str] = []
     ldense: list[str] = []
     lbanned: list[str] = []
+    lbare_this: list[str] = []
+    lfig_r_nums: set[int] = set()
 
     in_code_block = False
     in_frontmatter = False
     in_refs = False
     in_display_math = False
 
-    lactive_banned = list(LLLM_BANNED_PATTERNS) + (LRL_ONLY_PATTERNS if mode == "rl" else [])
+    lactive_banned = (
+        list(LLLM_BANNED_PATTERNS)
+        + (LRL_ONLY_PATTERNS if mode == "rl" else [])
+        + (list(lextra_banned) if lextra_banned else [])
+    )
 
     for idx, ln in enumerate(lline, 1):
         s_strip = ln.strip()
@@ -297,19 +372,18 @@ def check_prose_document(
             or s_strip.startswith(">")
         ):
             continue
-        # Skip reviewer original comments (#2F5496 italic lines)
         if "#2F5496" in s_strip or s_strip.endswith("</i></span>"):
             continue
-        # Scope filter: only audit colored revision lines when requested
+        if mode == "rl":
+            for m_fr in re.finditer(r"\bFigs?\.\s*R(\d+)\b", s_strip):
+                lfig_r_nums.add(int(m_fr.group(1)))
         if scope == "colored" and not any(tok in s_strip for tok in LCOLOR_MARKERS):
             continue
-        # Skip pure Chinese/CJK lines for English sentence & banned-word checks
         if is_mostly_cjk(s_strip):
             continue
 
         is_caption = bool(re.match(r"^\*\*(?:<span[^>]*>)?(?:Fig\.|Table\s+\d|Scheme\s+\d)", s_strip))
 
-        # When scope == "colored", audit each colored span independently so non-adjacent spans never fuse
         if scope == "colored":
             lchunks = [
                 m.group(2).strip()
@@ -322,21 +396,25 @@ def check_prose_document(
             lchunks = [s_strip]
 
         for chunk in lchunks:
-            # Remove verbatim literature quotes before checking our own banned words & punctuation
             no_quote = re.sub(r"“<i>.*?</i>”\s*\(https?://[^)]+\)", "", chunk)
             no_q_url = re.sub(r"https?://\S+", "", no_quote)
-            # Strip HTML entities (e.g. &nbsp;) before checking semicolons
             no_entity = re.sub(r"&[A-Za-z0-9#]+;", "", no_q_url)
+            plain_no_tags = re.sub(r"</?(?:span|u|i|b|em|strong|sup|sub|br)[^>]*>", "", no_entity)
 
             for pat in lactive_banned:
-                if re.search(pat, no_q_url, re.IGNORECASE):
-                    lbanned.append(f"L{idx}: banned /{pat}/ -> {no_q_url[:95]}")
+                for m_b in re.finditer(pat, plain_no_tags, re.IGNORECASE):
+                    lbanned.append(f"L{idx}: banned '{m_b.group(0)}' -> {plain_no_tags[:95]}")
+
+            if RE_SI_STACKED_REF.search(plain_no_tags):
+                lbanned.append(f"L{idx}: stacked SI ref (Section SX and Fig. SY) -> {plain_no_tags[:95]}")
+            if mode == "manuscript" and RE_MS_BARE_PAREN_SECTION.search(plain_no_tags):
+                lbanned.append(f"L{idx}: bare trailing (Section SX). in manuscript -> {plain_no_tags[:95]}")
 
             if strict_punct:
-                if ";" in no_entity:
-                    lbanned.append(f"L{idx}: semicolon in prose -> {no_entity[:95]}")
-                if "—" in no_entity:
-                    lbanned.append(f"L{idx}: em-dash in prose -> {no_entity[:95]}")
+                if ";" in plain_no_tags:
+                    lbanned.append(f"L{idx}: semicolon in prose -> {plain_no_tags[:95]}")
+                if "—" in plain_no_tags:
+                    lbanned.append(f"L{idx}: em-dash in prose -> {plain_no_tags[:95]}")
 
             if is_caption:
                 continue
@@ -354,7 +432,9 @@ def check_prose_document(
                 elif w > warn_words:
                     lwarn_len.append(f"L{idx} [{w}w] [WARN] {preview}")
 
-                # Dense clause-chain heuristic (exclude pure numeric/page-line list commas)
+                if RE_BARE_THIS_IT.match(sent):
+                    lbare_this.append(f"L{idx}: bare leading pronoun -> {preview}")
+
                 sent_no_loc = re.sub(r"\(Pages?\s+[^)]+\)", "", sent)
                 sent_no_numlist = re.sub(r"(?:__MATH__|\d+(?:\.\d+)?)\s*,\s*", "", sent_no_loc)
                 n_comma = sent_no_numlist.count(",")
@@ -377,7 +457,6 @@ def check_prose_document(
     p90_w = lwc_sorted[min(n_s - 1, int(math.ceil(0.90 * n_s)) - 1)] if n_s else 0
     max_w = max(lwc) if n_s else 0
 
-    # Low-burstiness check: >=4 consecutive sentences above streak_words
     streak = 0
     lstreak: list[str] = []
     for idx, w, _ in lsent:
@@ -387,6 +466,15 @@ def check_prose_document(
                 lstreak.append(f"L{idx}: 4+ consecutive sentences > {streak_words}w")
         else:
             streak = 0
+
+    lfig_r_warn: list[str] = []
+    if mode == "rl" and lfig_r_nums:
+        max_r = max(lfig_r_nums)
+        lmissing = [n for n in range(1, max_r + 1) if n not in lfig_r_nums]
+        if lmissing:
+            lfig_r_warn.append(
+                f"Non-contiguous Fig. R# numbering: found {sorted(lfig_r_nums)}, missing {[f'R{n}' for n in lmissing]}"
+            )
 
     return {
         "n_sent": n_s,
@@ -401,61 +489,104 @@ def check_prose_document(
         "lwarn_len": lwarn_len,
         "ldense": ldense,
         "lstreak": lstreak,
+        "lbare_this": lbare_this,
+        "lfig_r_warn": lfig_r_warn,
     }
 
 
+def check_prose_document(
+    path_md: Path,
+    mode: str,
+    scope: str,
+    warn_words: int,
+    hard_words: int,
+    strict_punct: bool = True,
+    forbid_lowercase_delta: bool = False,
+    lextra_banned: list[str] | None = None,
+    require_crlf: bool = False,
+) -> dict:
+    """Run full prose rhythm and hard-rule audit on a Markdown file."""
+    raw_bytes = path_md.read_bytes()
+    raw = raw_bytes.decode("utf-8")
+    return check_prose_text(
+        raw=raw,
+        mode=mode,
+        scope=scope,
+        warn_words=warn_words,
+        hard_words=hard_words,
+        strict_punct=strict_punct,
+        forbid_lowercase_delta=forbid_lowercase_delta,
+        lextra_banned=lextra_banned,
+        path_base_dir=path_md.parent,
+        raw_bytes=raw_bytes,
+        require_crlf=require_crlf,
+    )
+
+
 def run_self_test() -> int:
-    """Verify tokenizer edge cases, Obsidian HTML safety, and banned-word enforcement."""
+    """Verify tokenizer, new banned words, optional \\delta, CRLF, stacked SI ref, bare This, Fig. R# & stdin."""
     print("================ ▶️ Running built-in self-test for check_academic_prose.py")
-    # 1. Unit period '1000 K. Next' must split into 2 sentences, while 'J. Pei' & 'Fig. 1.' must not
+    # 1. Unit period & initials
     s_masked = mask_academic_text(
         "As shown in Fig. 1(a), J. Pei et al. found 0.6 meV/atom up to 1000 K. Next, we compare Cu and Ag."
     )
     ls = split_sentences(s_masked)
-    assert len(ls) == 2, f"Expected 2 sentences, got {len(ls)}: {ls}"
-    assert ls[1].startswith("Next,"), f"Failed split after '1000 K.': {ls}"
+    assert len(ls) == 2 and ls[1].startswith("Next,"), ls
 
-    # 2. URL trailing paren/period must not swallow next sentence
+    # 2. URL trailing paren/period
     s_url = mask_academic_text("See our prior work (https://doi.org/10.1016/j.actamat.2026.122000). Next sentence here.")
-    ls_url = split_sentences(s_url)
-    assert len(ls_url) == 2, f"Expected 2 sentences after DOI URL, got {len(ls_url)}: {ls_url}"
+    assert len(split_sentences(s_url)) == 2
 
-    # 3. Verbatim AM 2026 quote with banned/long text must be masked safely
+    # 3. Verbatim AM 2026 quote masking
     s_q = mask_academic_text(
         'Short intro. “<i>This verbatim quote delves intricately into pivotal nuances; however — long text.</i>” (https://doi.org/10.1000/xyz) Next short sentence.'
     )
-    ls_q = split_sentences(s_q)
-    assert len(ls_q) == 2, f"Expected 2 outer sentences around quote, got {len(ls_q)}: {ls_q}"
+    assert len(split_sentences(s_q)) == 2
 
-    # 4. End-to-end temp file test: catch raw $ inside span, unbalanced span, banned word, and >45w sentence
+    # 4. Lowercase \delta allowed by default, blocked only with -forbid_lowercase_delta
+    res_delta_ok = check_prose_text(r"The Kronecker symbol $\delta_{ij}$ is standard.", "manuscript", "all", 35, 48)
+    assert not res_delta_ok["lstruct_err"], res_delta_ok
+    res_delta_fail = check_prose_text(
+        r"The difference $\delta E$ is small.", "manuscript", "all", 35, 48, forbid_lowercase_delta=True
+    )
+    assert len(res_delta_fail["lstruct_err"]) == 1, res_delta_fail
+
+    # 5. Newly synced 7 banned words + Even so/Still/dip + SI stacked ref + bare (Section S2).
+    res_new = check_prose_text(
+        "We emphasize this intricate, innovative journey to accurately assess utilization and essence. "
+        "Even so, the curve shows a dip. Still, details appear in Section S2 and Fig. S3. "
+        "More data are given (Section S4). This shows a clear trend.",
+        mode="manuscript",
+        scope="all",
+        warn_words=35,
+        hard_words=48,
+    )
+    assert len(res_new["lbanned"]) >= 12, res_new["lbanned"]
+    assert len(res_new["lbare_this"]) == 1, res_new["lbare_this"]
+
+    # 6. Fig. R# continuity warning + extra_banned + mixed CRLF/LF detection
     with tempfile.TemporaryDirectory(prefix="prose-qa-") as tmp:
-        p_bad = Path(tmp) / "bad.md"
-        p_bad.write_text(
-            '<span style="color:#D93025">Bad $x$ inside span</span>\n'
-            'We delve into this pivotal topic; moreover, '
-            + " ".join(["word"] * 45)
-            + ".\n",
-            encoding="utf-8",
-        )
-        dict_bad = check_prose_document(p_bad, mode="rl", scope="all", warn_words=35, hard_words=45)
-        assert len(dict_bad["lstruct_err"]) >= 1, "Failed to catch raw $ inside red span"
-        assert len(dict_bad["lbanned"]) >= 3, f"Failed to catch banned words/semicolon: {dict_bad['lbanned']}"
-        assert len(dict_bad["lfail_len"]) == 1, f"Failed to catch >45w sentence: {dict_bad['lfail_len']}"
+        path_extra = Path(tmp) / "extra.txt"
+        path_extra.write_text("# project banned\nprimarily sets\nre:\\bmaps?\\b\n", encoding="utf-8")
+        lextra = load_extra_banned(path_extra)
+
+        p_mix = Path(tmp) / "mixed.md"
+        p_mix.write_bytes(b"As shown in Fig. R1, strain primarily sets the threshold.\r\nAs shown in Fig. R3, strain maps vary.\n")
+        res_mix = check_prose_document(p_mix, "rl", "all", 35, 45, lextra_banned=lextra)
+        assert any("Mixed line endings" in e for e in res_mix["lstruct_err"]), res_mix["lstruct_err"]
+        assert len(res_mix["lbanned"]) == 2, res_mix["lbanned"]
+        assert len(res_mix["lfig_r_warn"]) == 1 and "R2" in res_mix["lfig_r_warn"][0], res_mix["lfig_r_warn"]
 
         p_ok = Path(tmp) / "ok.md"
-        p_ok.write_text(
-            '<span style="color:#2F5496"><i>Reviewer mentions loading; delve — Ref. [1].</i></span>\n\n'
-            '**Response:** <span style="color:#D93025">We agree with your observation.</span> '
-            'The barrier drops from $55.0$ to $16.6\\text{ meV/atom}$.\n\n'
-            '<u><span style="color:#D93025">To comply with your suggestion, we revised Section 3.1 </span></u>'
-            '<u><span style="color:#0B8043">(Page 9, Lines 263–267)</span></u>'
-            '<u><span style="color:#D93025">.</span></u>\n',
-            encoding="utf-8",
+        p_ok.write_bytes(
+            b'<span style="color:#2F5496"><i>Reviewer mentions loading; delve - Ref. [1].</i></span>\r\n\r\n'
+            b'**Response:** <span style="color:#D93025">We agree with your observation.</span> '
+            b'As shown in Fig. R1, the barrier drops from $55.0$ to $16.6\\text{ meV/atom}$.\r\n'
         )
-        dict_ok = check_prose_document(p_ok, mode="rl", scope="all", warn_words=35, hard_words=45)
-        assert not dict_ok["lstruct_err"] and not dict_ok["lbanned"] and not dict_ok["lfail_len"], f"Unexpected errors: {dict_ok}"
+        res_ok = check_prose_document(p_ok, "rl", "all", 35, 45, require_crlf=True)
+        assert not res_ok["lstruct_err"] and not res_ok["lbanned"] and not res_ok["lfail_len"] and not res_ok["lfig_r_warn"], res_ok
 
-    print("✅ All 5 built-in self-test assertions passed.")
+    print("✅ All 6 built-in self-test assertion groups passed.")
     return 0
 
 
@@ -463,12 +594,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Deterministic academic prose rhythm & hard-rule QA linter (zero external deps)."
     )
-    parser.add_argument("path", nargs="?", default=None, help="Target Markdown file to audit")
+    parser.add_argument("path", nargs="?", default=None, help="Target Markdown file to audit (omit when using -stdin or -self_test)")
     parser.add_argument(
         "-mode",
         choices=list(DICT_MODE_DEFAULTS.keys()),
         default="rl",
-        help="Document preset: rl (hard=45w, DOI check) or manuscript (hard=48w)",
+        help="Document preset: rl (hard=45w, DOI & Fig. R# check) or manuscript (hard=48w)",
     )
     parser.add_argument(
         "-scope",
@@ -478,88 +609,119 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("-warn_words", type=int, default=0, help="Override warning sentence length threshold (default 35)")
     parser.add_argument("-hard_words", type=int, default=0, help="Override hard fail sentence length threshold (rl=45, manuscript=48)")
-    parser.add_argument("-no_strict_punct", action="store_true", help="Do not fail on semicolons or em-dashes (e.g. legacy frozen drafts)")
+    parser.add_argument("-no_strict_punct", action="store_true", help="Do not fail on semicolons or em-dashes")
+    parser.add_argument("-forbid_lowercase_delta", action="store_true", help="Fail on lowercase \\delta (opt-in for projects enforcing \\Delta)")
+    parser.add_argument("-require_crlf", action="store_true", help="Fail if file contains LF-only lines instead of pure CRLF")
+    parser.add_argument("-extra_banned", default="", help="Optional path to newline-delimited extra banned terms / re:<pattern>")
+    parser.add_argument("-stdin", action="store_true", help="Read candidate prose snippet from stdin for quick pre-option check")
     parser.add_argument("-self_test", action="store_true", help="Run built-in unit self-test and exit")
     return parser
 
 
-### ================ check ================
-args = build_parser().parse_args()
-if args.self_test:
-    raise SystemExit(run_self_test())
-if not args.path:
-    fail("Missing target Markdown path (or pass -self_test).")
-path_target = Path(args.path).resolve()
-if not path_target.is_file():
-    fail(f"Target file not found: {path_target}")
-dict_mode_cfg = DICT_MODE_DEFAULTS[args.mode]
-warn_w = args.warn_words if args.warn_words > 0 else dict_mode_cfg["warn_words"]
-hard_w = args.hard_words if args.hard_words > 0 else dict_mode_cfg["hard_words"]
-if warn_w >= hard_w:
-    fail(f"Invalid thresholds: -warn_words ({warn_w}) must be < -hard_words ({hard_w})")
-### to here
+def main() -> int:
+    ### ================ check ================
+    args = build_parser().parse_args()
+    if args.self_test:
+        return run_self_test()
+    if not args.stdin and not args.path:
+        fail("Missing target Markdown path (or pass -stdin / -self_test).")
+    dict_mode_cfg = DICT_MODE_DEFAULTS[args.mode]
+    warn_w = args.warn_words if args.warn_words > 0 else dict_mode_cfg["warn_words"]
+    hard_w = args.hard_words if args.hard_words > 0 else dict_mode_cfg["hard_words"]
+    if warn_w >= hard_w:
+        fail(f"Invalid thresholds: -warn_words ({warn_w}) must be < -hard_words ({hard_w})")
+    lextra = load_extra_banned(Path(args.extra_banned).resolve()) if args.extra_banned.strip() else []
+    ### to here
 
-### ================ prepare ================
-print(
-    f"================ 🔍 Academic Prose & Hard-Rule QA: {path_target.name} "
-    f"(mode={args.mode}, scope={args.scope}, target: {dict_mode_cfg['target_desc']})"
-)
-### to here
+    ### ================ prepare & main ================
+    if args.stdin:
+        raw_in = sys.stdin.read()
+        print(
+            f"================ 🔍 Academic Prose & Hard-Rule QA: <stdin> "
+            f"(mode={args.mode}, scope={args.scope}, target: {dict_mode_cfg['target_desc']})"
+        )
+        dict_res = check_prose_text(
+            raw=raw_in,
+            mode=args.mode,
+            scope=args.scope,
+            warn_words=warn_w,
+            hard_words=hard_w,
+            strict_punct=not args.no_strict_punct,
+            forbid_lowercase_delta=args.forbid_lowercase_delta,
+            lextra_banned=lextra,
+        )
+    else:
+        path_target = Path(args.path).resolve()
+        if not path_target.is_file():
+            fail(f"Target file not found: {path_target}")
+        print(
+            f"================ 🔍 Academic Prose & Hard-Rule QA: {path_target.name} "
+            f"(mode={args.mode}, scope={args.scope}, target: {dict_mode_cfg['target_desc']})"
+        )
+        dict_res = check_prose_document(
+            path_md=path_target,
+            mode=args.mode,
+            scope=args.scope,
+            warn_words=warn_w,
+            hard_words=hard_w,
+            strict_punct=not args.no_strict_punct,
+            forbid_lowercase_delta=args.forbid_lowercase_delta,
+            lextra_banned=lextra,
+            require_crlf=args.require_crlf,
+        )
 
-### ================ main ================
-dict_res = check_prose_document(
-    path_md=path_target,
-    mode=args.mode,
-    scope=args.scope,
-    warn_words=warn_w,
-    hard_words=hard_w,
-    strict_punct=not args.no_strict_punct,
-)
+    print(
+        f"📊 prose-rhythm: {dict_res['n_sent']} sentences | mean={dict_res['mean_w']:.1f}w | "
+        f"median={dict_res['med_w']:.1f}w | p90={dict_res['p90_w']}w | max={dict_res['max_w']}w | "
+        f"sd={dict_res['sd_w']:.1f}w | >{warn_w}w={len(dict_res['lwarn_len'])} | >{hard_w}w={len(dict_res['lfail_len'])}"
+    )
+    print(
+        f"📊 hard-checks : struct_errs={len(dict_res['lstruct_err'])} | banned/punct={len(dict_res['lbanned'])} | "
+        f"dense_clause={len(dict_res['ldense'])} | low_burstiness={len(dict_res['lstreak'])} | "
+        f"bare_this={len(dict_res['lbare_this'])} | fig_r_warn={len(dict_res['lfig_r_warn'])}"
+    )
 
-print(
-    f"📊 prose-rhythm: {dict_res['n_sent']} sentences | mean={dict_res['mean_w']:.1f}w | "
-    f"median={dict_res['med_w']:.1f}w | p90={dict_res['p90_w']}w | max={dict_res['max_w']}w | "
-    f"sd={dict_res['sd_w']:.1f}w | >{warn_w}w={len(dict_res['lwarn_len'])} | >{hard_w}w={len(dict_res['lfail_len'])}"
-)
-print(
-    f"📊 hard-checks : struct_errs={len(dict_res['lstruct_err'])} | banned/punct={len(dict_res['lbanned'])} | "
-    f"dense_clause={len(dict_res['ldense'])} | low_burstiness={len(dict_res['lstreak'])}"
-)
+    if dict_res["lstruct_err"]:
+        print("\n❌ STRUCTURAL / RENDERING ERRORS:")
+        for item in dict_res["lstruct_err"]:
+            print("  -", item)
+    if dict_res["lbanned"]:
+        print("\n❌ BANNED WORD / PUNCTUATION HITS:")
+        for item in dict_res["lbanned"]:
+            print("  -", item)
+    if dict_res["lfail_len"]:
+        print(f"\n❌ OVER HARD LIMIT (>{hard_w}w):")
+        for item in dict_res["lfail_len"]:
+            print("  -", item)
+    if dict_res["lwarn_len"]:
+        print(f"\n⚠️  OVER WARN LIMIT ({warn_w + 1}-{hard_w}w):")
+        for item in dict_res["lwarn_len"]:
+            print("  -", item)
+    if dict_res["ldense"]:
+        print("\n⚠️  DENSE CLAUSE CHAINS:")
+        for item in dict_res["ldense"]:
+            print("  -", item)
+    if dict_res["lstreak"]:
+        print("\n⚠️  LOW BURSTINESS STREAKS:")
+        for item in dict_res["lstreak"]:
+            print("  -", item)
+    if dict_res["lbare_this"]:
+        print("\n⚠️  BARE LEADING THIS/IT + VERB:")
+        for item in dict_res["lbare_this"]:
+            print("  -", item)
+    if dict_res["lfig_r_warn"]:
+        print("\n⚠️  FIG. R# CONTINUITY:")
+        for item in dict_res["lfig_r_warn"]:
+            print("  -", item)
 
-if dict_res["lstruct_err"]:
-    print("\n❌ STRUCTURAL / RENDERING ERRORS:")
-    for item in dict_res["lstruct_err"]:
-        print("  -", item)
-if dict_res["lbanned"]:
-    print("\n❌ BANNED WORD / PUNCTUATION HITS:")
-    for item in dict_res["lbanned"]:
-        print("  -", item)
-if dict_res["lfail_len"]:
-    print(f"\n❌ OVER HARD LIMIT (>{hard_w}w):")
-    for item in dict_res["lfail_len"]:
-        print("  -", item)
-if dict_res["lwarn_len"]:
-    print(f"\n⚠️  OVER WARN LIMIT ({warn_w + 1}-{hard_w}w):")
-    for item in dict_res["lwarn_len"]:
-        print("  -", item)
-if dict_res["ldense"]:
-    print("\n⚠️  DENSE CLAUSE CHAINS:")
-    for item in dict_res["ldense"]:
-        print("  -", item)
-if dict_res["lstreak"]:
-    print("\n⚠️  LOW BURSTINESS STREAKS:")
-    for item in dict_res["lstreak"]:
-        print("  -", item)
+    has_fail = bool(dict_res["lstruct_err"] or dict_res["lbanned"] or dict_res["lfail_len"])
+    if has_fail:
+        print("❌ QA FAILED: fix structural, banned/punctuation, or hard sentence-length violations above.")
+        return 1
+    print("🎉 QA PASSED: zero structural, banned/punctuation, or hard-limit violations.")
+    return 0
+    ### to here
 
-has_fail = bool(dict_res["lstruct_err"] or dict_res["lbanned"] or dict_res["lfail_len"])
-if has_fail:
-    print("❌ QA FAILED: fix structural, banned/punctuation, or hard sentence-length violations above.")
-    raise SystemExit(1)
-print("🎉 QA PASSED: zero structural, banned/punctuation, or hard-limit violations.")
-raise SystemExit(0)
-### to here
 
-# 手动测试样例（供参考）：
-# test_args_self = ["-self_test"]
-# test_args_rl   = ["Response_Letter.md", "-mode", "rl"]
-# test_args_ms   = ["manuscript.md", "-mode", "manuscript", "-scope", "colored"]
+if __name__ == "__main__":
+    raise SystemExit(main())

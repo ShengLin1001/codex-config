@@ -177,11 +177,7 @@ def emit_plain_scalar(
     prefix = m.group("prefix") or ""
     num = m.group("num") or ""
     suffix = m.group("suffix") or ""
-    dict_prefix = {
-        "-": "\u2212", "\u2212": "\u2212", "+": "+", "<": "< ", ">": "> ",
-        r"\ge": "\u2265 ", r"\geq": "\u2265 ", r"\le": "\u2264 ", r"\leq": "\u2264 ",
-    }
-    p_txt = dict_prefix.get(prefix, prefix)
+    p_txt = rlw.DICT_SCALAR_PREFIX.get(prefix, prefix)
     num_txt = re.sub(r"\s*\\text\{([\u2013\-])\}\s*", r"\1", num)
     emit_text(para, p_txt + num_txt, size_pt, color, bold, italic, underline, None, highlight_val)
     if not suffix:

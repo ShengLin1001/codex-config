@@ -73,7 +73,7 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 - 全部插图采用内联模式（`wp:inline`）、水平居中、单倍行距（绝不设 `exact`），图片段强制 `keep_with_next = True` 绑定紧随的 `Heading 3` 图注；多行审稿人引文内的 `<br>` 拆成独立段落。
 - 等比缩放：宽多面板图（宽高比 `>= 1.15`）铺至 `14.5 cm`，方图/纵长图按比例收窄至 `10.5–14.5 cm` 且单图高度封顶 `18.8 cm`。
 - **默认控体积重采样（成品 ≤5 MB，常规 ~3 MB）**：按插图在 Word 中的实际印刷宽度 × **`300 dpi`** 做 Lanczos 重采样，默认以 **4:4:4 JPEG（`subsampling=0`, `quality=85`, `optimize=True`）**嵌入（防 4:2:0 色度下采样糊掉细彩线与坐标轴；不改动原图 PNG）。需无损归档时传 `-img_codec png`（或 `-img_dpi 0` 保留原分辨率）。
-- **已转 MathType OLE 终稿的补压方式**：无需重跑 VisualTeX；直接从原图主 PNG 按 `wp:inline` 印刷宽重采样并原位替换 zip 内 `word/media/`，同步更新 `word/_rels/document.xml.rels` 与 `[Content_Types].xml`（严禁对已降采样图二次重压）。
+- **已转 MathType OLE 终稿的补压与纯文本微调**：无需重跑 VisualTeX；补压时直接从原图主 PNG 按 `wp:inline` 印刷宽重采样并原位替换 zip 内 `word/media/`，同步更新 `word/_rels/document.xml.rels` 与 `[Content_Types].xml`（严禁对已降采样图二次重压）；若已转 OLE 终稿仅需微调 1–2 句纯文本，直接用 `officecli` 原位定点替换该句纯文本即可零损保留全部 `Equation.DSMT4` OLE 与固定行距。
 
 ## 标准转换、VisualTeX 批量转 MathType 与验收命令
 
@@ -100,11 +100,13 @@ python <本 skill 目录>/scripts/md2word_manuscript.py \
 python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Letter.docx
 
 # 3. （Windows 可选）经 VisualTeX Word 加载项一键将全部 OMML 转为原生 MathType 7 OLE（Equation.DSMT4）
-#    启动 D:\software\office\VisualTeX\visualtex.exe 后在 Word 顶部 VisualTeX 选项卡 -> 格式转换 ->
-#    全文 Word 公式转为 MathType OLE（或经 COM 调 VisualTeX.WordVsto.Object.OnConvertOmmlToMathTypeDocument($null)）。
+#    先保留一份 OMML 备份，再运行 scripts/open_word_visualtex.ps1 拉起 VisualTeX 与 Word 并批转，
+#    或手点顶部 VisualTeX -> 格式转换 -> 全文 Word 公式转为 MathType OLE：
+powershell -NoProfile -File <本 skill 目录>/scripts/open_word_visualtex.ps1 -DocxPath path/to/Response_Letter.docx -Convert
 
-# 4. （Windows 可选）经 Word COM 导出 PDF 并逐页渲染 PNG 视觉验收（重点查 0 问号/黑菱形、固定行距无裁切）
-python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Letter.docx -export_pdf_dir /tmp/word_preview
+# 4. （VisualTeX 转换后）对比 OMML 备份校验四维度格式并自动补回误剥离的 Heading 3 图注加粗 + 导出 PDF 渲染目检
+python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Letter.docx \
+  -omml_backup path/to/Response_Letter_omml.docx -fix_visualtex_bold -export_pdf_dir /tmp/word_preview
 ```
 
 ## 交付前自检

@@ -231,6 +231,20 @@ def sync_codex(path_repo_root, path_home, lskill, dry_run=False):
     prefix = "[dry_run] 计划同步" if dry_run else "✅ 已同步"
     print(f"{prefix} {len(lskill)} 个 root skill → {path_agents_skills}")
 
+    # 只读告警：检测 ~/.agents/skills 中上游已移除的 p-* 受管孤儿 skill（不误报第三方，严守删除红线不自动删）
+    if path_agents_skills.is_dir():
+        sexpected_names = {p.name for p in lskill}
+        lorphan = sorted(
+            p.name
+            for p in path_agents_skills.iterdir()
+            if p.is_dir() and p.name.startswith("p-") and p.name not in sexpected_names
+        )
+        if lorphan:
+            warn(
+                f"检测到 {path_agents_skills} 存在上游已移除的孤儿 p-* skill（请按需手动清理）："
+                + ", ".join(lorphan)
+            )
+
     # 新版 Codex 统一读 ~/.agents/skills；若旧目录 ~/.codex/skills 存在同名手工副本则告警防静默漂移
     path_legacy_codex = path_home / ".codex" / "skills"
     if path_legacy_codex.is_dir():
@@ -301,6 +315,20 @@ def sync_claude(path_repo_root, path_home, lskill, skip_test=False, dry_run=Fals
         f"✅ Claude skills：复用链接 {dict_stat['linked']}，"
         f"新建链接 {dict_stat['created']}，目录拷贝 {dict_stat['copied']}，跳过 {dict_stat['skipped']}"
     )
+
+    # 只读告警：检测 ~/.claude/skills 中上游已移除的 p-* 受管孤儿 skill（只告警不自动删除）
+    if path_claude_skills.is_dir():
+        sexpected_names = {p.name for p in lskill}
+        lorphan_cl = sorted(
+            p.name
+            for p in path_claude_skills.iterdir()
+            if (p.is_dir() or p.is_symlink()) and p.name.startswith("p-") and p.name not in sexpected_names
+        )
+        if lorphan_cl:
+            warn(
+                f"检测到 {path_claude_skills} 存在上游已移除的孤儿 p-* skill（请按需手动清理）："
+                + ", ".join(lorphan_cl)
+            )
 
     # 同步 hooks 与 settings.json（沿用 install_hook.py，保持单一真源）
     lhook_cmd = [

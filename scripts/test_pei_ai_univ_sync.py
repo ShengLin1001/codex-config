@@ -66,14 +66,24 @@ def check_local_isolated_sync():
         assert dict_cfg.get("customFlag") == "keep-me", dict_cfg
         assert "PreToolUse" in dict_cfg.get("hooks", {}), dict_cfg
 
-        # 3. 第二次幂等重跑：应复用全部链接（新建链接 0），并检测 ~/.codex/skills 同名历史副本告警
+        # 3. 第二次幂等重跑：应复用全部链接（新建链接 0），并检测 ~/.codex/skills 同名副本 + 孤儿 rule/skill 只读告警（不自动删）
         path_legacy_dup = path_home / ".codex" / "skills" / "p-response-letter"
         path_legacy_dup.mkdir(parents=True)
         (path_legacy_dup / "SKILL.md").write_text("# legacy\n", encoding="utf-8")
-        p_run2 = run_sync(["-local", "-home_dir", str(path_home), "-targets", "codex", "claude", "-skip_test"])
+        path_orphan_rule = path_home / ".gemini" / "config" / "rules" / "ponytail.md"
+        path_orphan_rule.write_text("# orphan rule\n", encoding="utf-8")
+        path_orphan_agents = path_home / ".agents" / "skills" / "p-obsolete-skill"
+        path_orphan_agents.mkdir(parents=True)
+        path_orphan_claude = path_home / ".claude" / "skills" / "p-obsolete-skill"
+        path_orphan_claude.mkdir(parents=True)
+
+        p_run2 = run_sync(["-local", "-home_dir", str(path_home), "-targets", "agy", "codex", "claude", "-skip_test"])
         assert p_run2.returncode == 0, p_run2.stdout + p_run2.stderr
         assert "新建链接 0" in p_run2.stdout, p_run2.stdout
         assert "同名历史副本" in p_run2.stdout and "p-response-letter" in p_run2.stdout, p_run2.stdout
+        assert "孤儿 rule 残留" in p_run2.stdout and "ponytail.md" in p_run2.stdout, p_run2.stdout
+        assert "孤儿 p-* skill" in p_run2.stdout and "p-obsolete-skill" in p_run2.stdout, p_run2.stdout
+        assert path_orphan_rule.is_file() and path_orphan_agents.is_dir() and path_orphan_claude.is_dir()
 
     print("✅ pei_ai_univ_sync 本地隔离同步、链接幂等与设置保留断言通过")
 

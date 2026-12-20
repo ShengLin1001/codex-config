@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Verify OOXML quality of a generated Response Letter Word (.docx) file.
+"""Verify OOXML quality of a generated Response Letter / Manuscript Word (.docx) file.
 
 Checks enforced:
     1. Zero <w:position> vertical shift hacks on text runs (subscripts/superscripts must use native <w:vertAlign>; MathType OLE baseline <w:position> on <w:object> runs is allowed).
     2. Zero Unicode superscript/subscript characters (²³⁴⁵⁶⁷⁸⁹⁰¹⁻⁺₀₁₂₃₄₅₆₇₈₉).
-    3. Zero raw LaTeX / Markdown / HTML remnants ($, \\mathrm, \\bar, \\frac, \\sqrt, <span, %%, ==).
+    3. Zero raw LaTeX / Markdown / HTML remnants ($, \\mathrm, \\bar, \\frac, \\sqrt, \\sim, \\approx, \\times, \\ge, \\le, \\circ, <span, %%, ==).
     4. Zero schema-invalid OMML <m:rPr> combining <m:nor/> with <m:sty/>.
     5. Zero inline stacked bar fractions (<m:f> without lin) inside prose paragraphs.
     6. Zero standalone display equations (<m:oMathPara>) clipped by exact fixed line spacing.
@@ -13,9 +13,11 @@ Checks enforced:
     9. Fixed exact line spacing configured on Normal & Heading 1–3 styles (with w:docDefaults inheritance).
    10. All inline images (<wp:inline>) live in paragraphs with <w:keepNext/> enabled AND never exact line spacing.
    11. 3-level Navigation Pane headings present (H1 Reviewers, H2 Questions, H3 Figure/Table captions).
-   12. Every <w:hyperlink> resolves cleanly to an external http(s) relationship target.
-   13. A4 portrait page dimensions, standard 2.54/3.175 cm margins, and PAGE footer present.
-   14. Optional: export PDF via Microsoft Word COM (Windows) and render 150 dpi page PNGs for visual inspection.
+   12. For Response Letters (H1 starts with 'Reviewer'), every non-first H2 under an H1 has <w:pageBreakBefore/> (unless -no_h2_pagebreak_check).
+   13. Every <w:hyperlink> resolves cleanly to an external http(s) relationship target.
+   14. A4 portrait page dimensions, standard 2.54/3.175 cm margins, and PAGE footer present.
+   15. Optional (-omml_backup): compare 4-dimension character formatting (bold/italic/underline/color) against OMML backup to catch VisualTeX Heading 3 bold stripping, and optionally restore <w:b/> in strict XSD order before <w:bCs/> via -fix_visualtex_bold.
+   16. Optional: export PDF via Microsoft Word COM (Windows) and render 150 dpi page PNGs for visual inspection.
 """
 
 from __future__ import annotations
@@ -23,10 +25,15 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from lxml import etree as LET
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
 NS = {
     "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -37,9 +44,13 @@ NS = {
     "v": "urn:schemas-microsoft-com:vml",
 }
 
+W_NS = NS["w"]
+
 RE_FORBIDDEN_UNI = re.compile(r"[\u00b2\u00b3\u00b9\u2070\u2074-\u2079\u207a\u207b\u2080-\u2089]")
 RE_LATEX_REMNANT = re.compile(
-    r"(\$|\{\\|\\mathrm|\\text\{|\\bar\{|\\frac\{|\\sqrt\{|\\Delta|\\varepsilon|\\mathbf|\\gamma|\\parallel|\\perp|<span|</span>|<a\s+href|</a>|%%|==)"
+    r"(\$|\{\\|\\mathrm|\\text\{|\\bar\{|\\frac\{|\\sqrt\{|\\Delta|\\varepsilon|\\mathbf|\\gamma|"
+    r"\\parallel|\\perp|\\(?:sim|approx|times|geq?|leq?|circ)(?![A-Za-z])|"
+    r"<span|</span>|<a\s+href|</a>|%%|==)"
 )
 
 
@@ -48,7 +59,172 @@ def fail(msg: str) -> None:
     raise SystemExit(1)
 
 
-def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
+def _wtag(local: str) -> str:
+    return f"{{{W_NS}}}{local}"
+
+
+def _is_bool_on(rpr, local: str) -> bool:
+    if rpr is None:
+        return False
+    el = rpr.find(_wtag(local))
+    if el is None:
+        return False
+    val = el.attrib.get(_wtag("val"), "true").lower()
+    return val not in ("0", "false", "off")
+
+
+def _extract_para_char_formats(p_el) -> list[tuple[str, tuple[bool, bool, bool, str]]]:
+    """Extract per-character (bold, italic, underline, color) for all direct <w:r> text runs in a paragraph."""
+    lchars: list[tuple[str, tuple[bool, bool, bool, str]]] = []
+    for r_el in p_el.findall(_wtag("r")):
+        if r_el.find(_wtag("object")) is not None:
+            continue
+        rpr = r_el.find(_wtag("rPr"))
+        is_b = _is_bool_on(rpr, "b")
+        is_i = _is_bool_on(rpr, "i")
+        u_el = rpr.find(_wtag("u")) if rpr is not None else None
+        is_u = u_el is not None and u_el.attrib.get(_wtag("val"), "single").lower() != "none"
+        c_el = rpr.find(_wtag("color")) if rpr is not None else None
+        col = c_el.attrib.get(_wtag("val"), "auto").upper() if c_el is not None else "AUTO"
+        fmt = (is_b, is_i, is_u, col)
+        for t_el in r_el.findall(_wtag("t")):
+            if t_el.text:
+                for ch in t_el.text:
+                    lchars.append((ch, fmt))
+    return lchars
+
+
+def _insert_bold_xsd_order(rpr: LET._Element) -> None:
+    """Insert <w:b/> in strict OOXML CT_RPr XSD order (after w:rStyle/w:rFonts, before w:bCs/w:i/...)."""
+    if rpr.find(_wtag("b")) is not None:
+        b_el = rpr.find(_wtag("b"))
+        if _wtag("val") in b_el.attrib:
+            del b_el.attrib[_wtag("val")]
+        return
+    set_before = {_wtag("rStyle"), _wtag("rFonts")}
+    ins_idx = 0
+    for idx, child in enumerate(list(rpr)):
+        if child.tag in set_before:
+            ins_idx = idx + 1
+        else:
+            break
+    rpr.insert(ins_idx, LET.Element(_wtag("b")))
+
+
+def compare_and_fix_omml_backup(
+    path_docx: Path,
+    path_backup: Path,
+    fix_bold: bool = False,
+) -> tuple[bool, dict[str, int]]:
+    """Compare 4D char formatting against OMML backup and optionally restore stripped Heading 3 bold runs."""
+    if not path_backup.exists():
+        fail(f"OMML backup DOCX not found: {path_backup}")
+
+    with zipfile.ZipFile(path_docx, "r") as z_cur:
+        cur_xml = z_cur.read("word/document.xml")
+        cur_styles = z_cur.read("word/styles.xml")
+    with zipfile.ZipFile(path_backup, "r") as z_bak:
+        bak_xml = z_bak.read("word/document.xml")
+
+    root_cur = LET.fromstring(cur_xml)
+    root_bak = LET.fromstring(bak_xml)
+    styles_root = LET.fromstring(cur_styles)
+
+    dict_style_name: dict[str, str] = {}
+    for st in styles_root.findall(_wtag("style")):
+        sid = st.attrib.get(_wtag("styleId"), "")
+        n_el = st.find(_wtag("name"))
+        dict_style_name[sid] = n_el.attrib.get(_wtag("val"), "").lower() if n_el is not None else ""
+
+    lp_cur = root_cur.findall(f".//{_wtag('body')}/{_wtag('p')}")
+    lp_bak = root_bak.findall(f".//{_wtag('body')}/{_wtag('p')}")
+
+    n_mismatch_paras = 0
+    n_bold_lost_paras = 0
+    n_runs_fixed = 0
+    lreport: list[str] = []
+
+    for idx_p, (p_cur, p_bak) in enumerate(zip(lp_cur, lp_bak), 1):
+        ppr = p_cur.find(_wtag("pPr"))
+        pst = ppr.find(_wtag("pStyle")) if ppr is not None else None
+        sid = pst.attrib.get(_wtag("val"), "") if pst is not None else ""
+        sname = dict_style_name.get(sid, sid.lower())
+        is_h3 = sname == "heading 3" or sid in ("Heading3", "3")
+
+        lc_cur = _extract_para_char_formats(p_cur)
+        lc_bak = _extract_para_char_formats(p_bak)
+        if not lc_cur or not lc_bak:
+            continue
+        txt_cur = "".join(ch for ch, _ in lc_cur)
+        txt_bak = "".join(ch for ch, _ in lc_bak)
+        if txt_cur != txt_bak:
+            continue
+
+        # Check character-level 4D diffs (bold, italic, underline, color)
+        lost_bold_indices = [
+            i for i, ((_, fc), (_, fb)) in enumerate(zip(lc_cur, lc_bak)) if fb[0] and not fc[0]
+        ]
+        other_diffs = [
+            i
+            for i, ((_, fc), (_, fb)) in enumerate(zip(lc_cur, lc_bak))
+            if fc[1:] != fb[1:] or (not fb[0] and fc[0])
+        ]
+
+        if lost_bold_indices and is_h3 and fix_bold:
+            set_lost = set(lost_bold_indices)
+            pos = 0
+            for r_el in p_cur.findall(_wtag("r")):
+                if r_el.find(_wtag("object")) is not None:
+                    continue
+                r_txt = "".join(t_el.text or "" for t_el in r_el.findall(_wtag("t")))
+                r_len = len(r_txt)
+                if r_len > 0 and any((pos + k) in set_lost for k in range(r_len)):
+                    rpr = r_el.find(_wtag("rPr"))
+                    if rpr is None:
+                        rpr = LET.Element(_wtag("rPr"))
+                        r_el.insert(0, rpr)
+                    _insert_bold_xsd_order(rpr)
+                    n_runs_fixed += 1
+                pos += r_len
+            # Re-verify after fix
+            lc_cur = _extract_para_char_formats(p_cur)
+            lost_bold_indices = [
+                i for i, ((_, fc), (_, fb)) in enumerate(zip(lc_cur, lc_bak)) if fb[0] and not fc[0]
+            ]
+
+        if lost_bold_indices:
+            n_bold_lost_paras += 1
+            lreport.append(f"P{idx_p} ({sname or 'normal'}): lost bold on {len(lost_bold_indices)} char(s) -> {txt_cur[:60]}")
+        if other_diffs:
+            n_mismatch_paras += 1
+            lreport.append(f"P{idx_p} ({sname or 'normal'}): 4D format diff on {len(other_diffs)} char(s) -> {txt_cur[:60]}")
+
+    if fix_bold and n_runs_fixed > 0:
+        new_xml = LET.tostring(root_cur, xml_declaration=True, encoding="UTF-8", standalone=True)
+        path_tmp = path_docx.with_suffix(".docx.tmp")
+        with zipfile.ZipFile(path_docx, "r") as zin, zipfile.ZipFile(path_tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                if item.filename == "word/document.xml":
+                    zout.writestr(item, new_xml)
+                else:
+                    zout.writestr(item, zin.read(item.filename))
+        path_tmp.replace(path_docx)
+        print(f"🔧 Restored <w:b/> (strict XSD order) on {n_runs_fixed} Heading 3 run(s) in {path_docx.name}")
+
+    ok_diff = (n_bold_lost_paras == 0) and (n_mismatch_paras == 0)
+    print("================ 🔍 OMML BACKUP 4D FORMAT DIFF")
+    print(f"  {'✅' if n_bold_lost_paras == 0 else '❌'} Lost bold vs OMML backup             : {n_bold_lost_paras} para(s) (fixed runs={n_runs_fixed})")
+    print(f"  {'✅' if n_mismatch_paras == 0 else '❌'} Other 4D (I/U/color) format diffs    : {n_mismatch_paras} para(s)")
+    for line in lreport[:10]:
+        print("    -", line)
+    return ok_diff, {
+        "bold_lost_paras": n_bold_lost_paras,
+        "other_4d_diffs": n_mismatch_paras,
+        "runs_fixed": n_runs_fixed,
+    }
+
+
+def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bool, dict[str, int]]:
     """Inspect word/document.xml, word/styles.xml, rels, and footer inside the .docx archive."""
     if not path_docx.exists():
         fail(f"DOCX not found: {path_docx}")
@@ -92,7 +268,6 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
             n_bad_omml_nor_sty += 1
 
     # Map styleId -> canonical lowercase style name & resolve exact line spacing with basedOn + docDefaults fallback
-    # (Word strips redundant <w:spacing lineRule="exact"> from Normal/Heading styles when identical to docDefaults)
     sp_docdef = styles_root.find("w:docDefaults/w:pPrDefault/w:pPr/w:spacing", NS)
     docdef_rule = sp_docdef.attrib.get(f"{{{NS['w']}}}lineRule") if sp_docdef is not None else None
     docdef_line = sp_docdef.attrib.get(f"{{{NS['w']}}}line") if sp_docdef is not None else None
@@ -137,9 +312,13 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
     styles_exact_ok = all(k in dict_style_exact for k in ("normal", "heading 1", "heading 2", "heading 3"))
 
     # Count Navigation Pane H1 (Reviewers), H2 (Questions), H3 (Fig/Table captions)
+    # Also check non-first H2 under each 'Reviewer' H1 has <w:pageBreakBefore/>
     n_h1 = 0
     n_h2 = 0
     n_h3 = 0
+    is_rl_doc = False
+    h2_idx_in_h1 = 0
+    n_h2_missing_pb = 0
     for p in root.findall(".//w:body/w:p", NS):
         ppr = p.find("w:pPr", NS)
         pst = ppr.find("w:pStyle", NS) if ppr is not None else None
@@ -147,8 +326,18 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         sname = dict_style_name.get(sid, sid.lower())
         if sname == "heading 1" or sid in ("Heading1", "1"):
             n_h1 += 1
+            h2_idx_in_h1 = 0
+            h1_txt = "".join(t.text or "" for t in p.findall(".//w:t", NS)).strip()
+            if h1_txt.lower().startswith("reviewer"):
+                is_rl_doc = True
         elif sname == "heading 2" or sid in ("Heading2", "2"):
             n_h2 += 1
+            h2_idx_in_h1 += 1
+            if check_h2_pagebreak and is_rl_doc and h2_idx_in_h1 >= 2:
+                pb = ppr.find("w:pageBreakBefore", NS) if ppr is not None else None
+                pb_on = pb is not None and pb.attrib.get(f"{{{NS['w']}}}val", "true").lower() not in ("0", "false", "off")
+                if not pb_on:
+                    n_h2_missing_pb += 1
         elif sname == "heading 3" or sid in ("Heading3", "3"):
             n_h3 += 1
 
@@ -164,10 +353,6 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
     luni_hits = RE_FORBIDDEN_UNI.findall(joined_text)
     llatex_hits = RE_LATEX_REMNANT.findall(joined_text)
 
-    # Check every paragraph holding an inline image has keepNext AND does NOT use exact line spacing
-    # Also check: (a) no display equation paragraph (<m:oMathPara>) uses exact spacing;
-    #             (b) no inline OMML has a tall stacked fraction (<m:f> with bar type);
-    #             (c) no MathType OLE object exceeds its paragraph's exact fixed line height!
     n_img = 0
     n_img_missing_kn = 0
     n_img_exact_clip = 0
@@ -188,7 +373,6 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         sp = ppr.find("w:spacing", NS) if ppr is not None else None
         p_rule = sp.attrib.get(f"{{{NS['w']}}}lineRule") if sp is not None else None
         p_line_tw = sp.attrib.get(f"{{{NS['w']}}}line") if sp is not None else None
-        # Resolve effective exact line height in pt (direct override -> paragraph style -> Normal/docDefaults)
         eff_exact_pt: float | None = None
         if p_rule == "exact" and p_line_tw:
             eff_exact_pt = float(p_line_tw) / 20.0
@@ -210,7 +394,6 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         if p.findall("m:oMathPara", NS) and eff_exact_pt is not None:
             n_disp_eq_exact_clip += 1
 
-        # Inline OMML (direct child <m:oMath> of <w:p>, not wrapped in <m:oMathPara>) should avoid bar fractions
         for om in p.findall("m:oMath", NS):
             for f_el in om.findall(".//m:f", NS):
                 tp = f_el.find("m:fPr/m:type", NS)
@@ -218,7 +401,6 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
                 if tp_val != "lin":
                     n_inline_stacked_frac += 1
 
-        # Check MathType/VisualTeX OLE heights against exact fixed line spacing
         if eff_exact_pt is not None:
             for obj in p.findall(".//w:object", NS):
                 shp = obj.find("v:shape", NS)
@@ -229,7 +411,6 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
                     if h_pt > eff_exact_pt + 0.5:
                         lole_clipped.append(f"{h_pt:.1f}pt>{eff_exact_pt:.1f}pt")
 
-    # Check hyperlinks
     lhl = root.findall(".//w:hyperlink", NS)
     n_bad_hl = 0
     for hl in lhl:
@@ -238,7 +419,6 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         if not (target.startswith("http://") or target.startswith("https://")):
             n_bad_hl += 1
 
-    # Check for justified soft line breaks (<w:br/> without type="page") which stretch words
     n_soft_br_justify = 0
     for p in root.findall(".//w:p", NS):
         ppr = p.find("w:pPr", NS)
@@ -249,7 +429,6 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
                 if br.attrib.get(f"{{{NS['w']}}}type") != "page":
                     n_soft_br_justify += 1
 
-    # Check page setup
     sectpr = root.find(".//w:sectPr", NS)
     pg_ok = False
     if sectpr is not None:
@@ -273,6 +452,7 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         "heading1_count": n_h1,
         "heading2_count": n_h2,
         "heading3_count": n_h3,
+        "h2_missing_pagebreak": n_h2_missing_pb,
         "hyperlinks": len(lhl),
         "bad_hyperlinks": n_bad_hl,
         "unicode_subsup": len(luni_hits),
@@ -303,6 +483,7 @@ def check_docx_xml(path_docx: Path) -> tuple[bool, dict[str, int]]:
         ("All inline images have keepNext", dict_stats["images_missing_keepNext"] == 0, f"{n_img - n_img_missing_kn}/{n_img}"),
         ("Zero images clipped by exact spacing", dict_stats["images_exact_clip"] == 0, str(n_img_exact_clip)),
         ("Navigation headings (H1, H2, H3)", (n_h1 > 0 and n_h2 > 0 and h3_ok), f"H1={n_h1}, H2={n_h2}, H3={n_h3}"),
+        ("RL non-first H2 have pageBreakBefore", n_h2_missing_pb == 0, f"missing={n_h2_missing_pb} (rl={is_rl_doc})"),
         ("All hyperlinks resolve to http(s)", n_bad_hl == 0, f"{len(lhl) - n_bad_hl}/{len(lhl)}"),
         ("A4 portrait page setup", pg_ok, str(pg_ok)),
         ("Footer PAGE field present", has_page_field, str(has_page_field)),
@@ -351,21 +532,99 @@ def export_pdf_and_pngs(path_docx: Path, path_dir: Path, dpi: int = 150) -> list
     return lpng
 
 
+def run_self_test() -> int:
+    """Verify \\sim remnant catching, RL non-first H2 pageBreakBefore, and VisualTeX H3 bold repair."""
+    from docx import Document
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    print("================ ▶️ Running built-in self-test for check_word_rl.py")
+    assert RE_LATEX_REMNANT.search(r"value \sim 3%") is not None
+    assert RE_LATEX_REMNANT.search(r"angle 30\circ") is not None
+    assert RE_LATEX_REMNANT.search(r"a \approx b \times c \ge d \le e") is not None
+    assert RE_LATEX_REMNANT.search("simulation result") is None  # no false positive on 'sim'
+
+    with tempfile.TemporaryDirectory(prefix="chk-word-rl-") as tmp:
+        path_tmp = Path(tmp)
+        path_bak = path_tmp / "omml_backup.docx"
+        path_vt = path_tmp / "visualtex_out.docx"
+
+        # Build OMML backup with bold Heading 3 + 2 H2s (2nd missing pageBreakBefore)
+        doc_bak = Document()
+        doc_bak.add_paragraph("Reviewer #1", style="Heading 1")
+        doc_bak.add_paragraph("Question 1", style="Heading 2")
+        doc_bak.add_paragraph("Question 2", style="Heading 2")
+        p_h3_bak = doc_bak.add_paragraph(style="Heading 3")
+        r_bak = p_h3_bak.add_run("Fig. R1. Caption title.")
+        r_bak.bold = True
+        doc_bak.save(str(path_bak))
+
+        # Build simulated VisualTeX output where H3 run lost <w:b/> (keeping <w:bCs/>)
+        doc_vt = Document()
+        doc_vt.add_paragraph("Reviewer #1", style="Heading 1")
+        doc_vt.add_paragraph("Question 1", style="Heading 2")
+        doc_vt.add_paragraph("Question 2", style="Heading 2")
+        p_h3_vt = doc_vt.add_paragraph(style="Heading 3")
+        r_vt = p_h3_vt.add_run("Fig. R1. Caption title.")
+        r_vt.bold = False
+        rpr_vt = r_vt._r.get_or_add_rPr()
+        rpr_vt.append(OxmlElement("w:rFonts"))
+        rpr_vt.append(OxmlElement("w:bCs"))
+        doc_vt.save(str(path_vt))
+
+        _, stats = check_docx_xml(path_vt, check_h2_pagebreak=True)
+        assert stats["h2_missing_pagebreak"] == 1, stats
+
+        ok_before, st_before = compare_and_fix_omml_backup(path_vt, path_bak, fix_bold=False)
+        assert not ok_before and st_before["bold_lost_paras"] == 1, st_before
+
+        ok_after, st_after = compare_and_fix_omml_backup(path_vt, path_bak, fix_bold=True)
+        assert ok_after and st_after["runs_fixed"] == 1 and st_after["bold_lost_paras"] == 0, st_after
+
+        # Verify strict XSD order: w:b appears BEFORE w:bCs
+        with zipfile.ZipFile(path_vt, "r") as zf:
+            root_fixed = LET.fromstring(zf.read("word/document.xml"))
+        for rpr in root_fixed.findall(f".//{_wtag('rPr')}"):
+            ltags = [c.tag for c in list(rpr)]
+            if _wtag("b") in ltags and _wtag("bCs") in ltags:
+                assert ltags.index(_wtag("b")) < ltags.index(_wtag("bCs")), ltags
+
+    print("✅ All check_word_rl.py built-in self-test assertions passed.")
+    return 0
+
+
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Verify OOXML formatting of a Word Response Letter.")
-    parser.add_argument("-input", required=True, help="Path to .docx file to verify.")
+    parser = argparse.ArgumentParser(description="Verify OOXML formatting of a Word Response Letter or Manuscript.")
+    parser.add_argument("-input", default="", help="Path to .docx file to verify.")
+    parser.add_argument("-omml_backup", default="", help="Optional OMML backup .docx to diff 4D formatting against.")
+    parser.add_argument("-fix_visualtex_bold", action="store_true", help="Restore stripped <w:b/> on Heading 3 runs in XSD order using -omml_backup.")
+    parser.add_argument("-no_h2_pagebreak_check", action="store_true", help="Skip checking pageBreakBefore on non-first RL Heading 2 items.")
     parser.add_argument("-export_pdf_dir", default="", help="Optional directory to export PDF and page PNGs.")
     parser.add_argument("-dpi", type=int, default=150, help="PNG render DPI for visual inspection.")
+    parser.add_argument("-self_test", action="store_true", help="Run built-in self-test and exit.")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    if args.self_test:
+        raise SystemExit(run_self_test())
+    if not args.input.strip():
+        fail("Missing -input <file.docx> (or pass -self_test).")
     path_docx = Path(args.input).resolve()
-    ok, _ = check_docx_xml(path_docx)
+
+    ok_diff = True
+    if args.omml_backup.strip():
+        ok_diff, _ = compare_and_fix_omml_backup(
+            path_docx=path_docx,
+            path_backup=Path(args.omml_backup).resolve(),
+            fix_bold=args.fix_visualtex_bold,
+        )
+
+    ok_xml, _ = check_docx_xml(path_docx, check_h2_pagebreak=not args.no_h2_pagebreak_check)
     if args.export_pdf_dir.strip():
         export_pdf_and_pngs(path_docx, Path(args.export_pdf_dir).resolve(), dpi=args.dpi)
-    if not ok:
+    if not (ok_xml and ok_diff):
         raise SystemExit(1)
     print("🎉 All Word OOXML checks passed!")
 

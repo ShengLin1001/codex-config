@@ -83,3 +83,5 @@ Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\softwa
 - pip：`~/mysoft/env/pyenv/pyforai/Scripts/pip`
 
 在 ~/.bashrc 或者 ~/.bash_soft_env 中预先定义的 alias `aipy` (alias `codexpy`), `dft`, `tem`, `scanscipy` 可以快速切换到对应的虚拟环境。
+
+`pyforai` 为 Python 3.10（禁在 `f-string {...}` 内写反斜杠，先赋变量）；Windows PowerShell 5.1 下禁拼含引号/正则/多行的 `python -c`（引号易被剥离报错），改用单引号 here-string 管道 `@'...'@ | & $py -` 或写会话 scratch `.py`。

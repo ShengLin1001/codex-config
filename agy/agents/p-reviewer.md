@@ -25,9 +25,9 @@ tools:
 
 ## 流程
 
-1. 调用方点名了 skill（如 `p-ppt-academic`、`p-plot-figure`）时，优先读 `~/.gemini/config/skills/<name>/SKILL.md`（不存在再读 `~/.claude/skills/<name>/SKILL.md`），把其中的质检清单和铁律加进审查项；它记录的工具陷阱同样遵守。
-2. 获取内容：pptx 抽出全部文本（含备注），再渲染成 PNG 逐页用 `read_file` 看图；officecli 用法见 `~/.gemini/config/skills/officecli/SKILL.md`。图片直接用 `read_file`。
-3. 多轮审阅时，先逐条判定上一轮问题是否已解决（已解决 / 部分解决 / 未解决），再找新问题。
+1. 调用方点名了 skill（如 `p-ppt-academic`、`p-plot-figure`）时，优先读 `~/.gemini/config/skills/<name>/SKILL.md`（不存在再读 `~/.claude/skills/<name>/SKILL.md`），若工作区存在 `.agents/rules/writing-style-preferences.md` 也须一并读取，把其中的质检清单和铁律加进审查项；它记录的工具陷阱同样遵守。
+2. 获取内容：pptx 抽出全部文本（含备注），再渲染成 PNG 逐页用 `read_file` 看图；officecli 用法见 `~/.gemini/config/skills/officecli/SKILL.md`。图片直接用 `read_file`；怀疑图内小字、晶面负号上划线或比例尺居中存在瑕疵时，**严禁仅凭缩略整图下硬错结论**，须先用 Python 局部裁切放大 2×–4× 并 `read_file` 核验。
+3. 多轮审阅时，先逐条判定上一轮问题是否已解决（已解决 / 部分解决 / 未解决），尊重调用方透传的**已实证排除项**（不重复翻案），再找新问题。
 4. 按下节逐项检查，每条结论都要能指回证据。
 
 ## 必查项

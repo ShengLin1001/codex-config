@@ -21,7 +21,7 @@ description: 本机 Windows 11 工具链（OVITO/PDF/hetbuilder/PotPlayer）、m
 - **Clash Verge 与 Tailscale**：`Script.js` 必须保留置顶 `PROCESS-NAME,tailscaled.exe,DIRECT`；`*.ts.net`/100.x 直连不走 7897（`curl --noproxy '*'`）；TUN 开启时 `nslookup` 校园 DNS 超时属 WFP 拦截，改用代理 curl 校内/学术域名验证；临时测试 `verge-mihomo` 测完必关（防主程序起不来内核断网）。
 
 ## 脚本、编码与链接坑
-- **CRLF 编辑**：MSYS `sed -i` 会把整个 CRLF 文件转 LF；CRLF 文件用编辑工具或 Python `open(..., newline='')` 改；`python -I` 忽略 `PYTHONIOENCODING`，打印 emoji 需 `sys.stdout.reconfigure(encoding='utf-8')`。
-- **PowerShell 5.1 / VBS**：含非 ASCII 的 `.ps1` 存 UTF-8 with BOM；`shell:startup` 下 `.vbs` 保持纯 ASCII。
+- **CRLF 编辑**：MSYS `sed -i` 与 `edit_file` 均会将 CRLF 文件静默转为 LF；CRLF 文件须用 Python `open(..., newline='')` 改；`python -I` 忽略 `PYTHONIOENCODING`，打印 emoji 需 `sys.stdout.reconfigure(encoding='utf-8')`。
+- **PowerShell 5.1 / Python 3.10 / VBS**：含非 ASCII 的 `.ps1` 存 UTF-8 with BOM；`shell:startup` 下 `.vbs` 保持纯 ASCII。PS 5.1 禁拼含引号/正则/多行的 `python -c`（引号易被剥离报错），改用 `@'...'@ | & $py -` 单引号 here-string 管道或写会话 scratch `.py`；`pyforai` 为 Python 3.10，禁在 `f-string {...}` 内写反斜杠（先赋变量）。
 - **SSH / 大文件**：脚本调 Windows `ssh.exe` 加 `-o BatchMode=yes -o LogLevel=ERROR`；非交互 `ssh zcm6` 先 `source ~/.bash_soft_env`；大文件截取用 Python 逐行查找，不用 GNU grep 大数量有界重复（防 OOM）；git-bash 取北京时间用 PowerShell `ConvertTimeBySystemTimeZoneId`。
 - **目录链接**：普通用户建目录链接用 Junction（删时只删链接本身，绝不递归删）。
