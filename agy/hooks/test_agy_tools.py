@@ -13,6 +13,7 @@ sys.path.insert(0, str(PATH_AGY_ROOT / "hooks"))
 sys.path.insert(0, str(PATH_AGY_ROOT / "statusline"))
 
 import require_skill_agy as rsg
+import restore_compacted_context_agy as rcc
 import agy_statusline as asl
 
 PATH_GATE = Path(__file__).resolve().parents[2] / "claude" / "hooks" / "gate.json"
@@ -379,7 +380,159 @@ def check_skill_md_injection():
     print("✅ install_agy 显式 skill 开关注入断言通过")
 
 
+def check_compaction_restore():
+    """验证 PreInvocation 压缩后全量硬回灌（skill + 按需项目规则、去重、跨多次压缩与门禁协同）。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        path_tmp = Path(tmp)
+        path_skills = path_tmp / ".gemini" / "config" / "skills"
+        path_rules = path_tmp / "proj" / ".agents" / "rules"
+        path_src_skills = path_tmp / "codex-config" / "skills-using" / "root"
+        path_skills.mkdir(parents=True)
+        path_rules.mkdir(parents=True)
+        (path_src_skills / "p-fake-src").mkdir(parents=True)
+
+        # 构造 3 个运行时 skill + 1 个上游源码 skill（应跳过）+ 2 份项目规则（1 份 model_decision + 1 份 always_on 应跳过）
+        for name, body in [
+            ("p-code-style", "# P Code Style\nRule A\n"),
+            ("p-article-polishing", "# P Article Polishing\nRule B\n"),
+            ("p-md2word", "# P MD2Word\nRule C\n"),
+        ]:
+            path_sk = path_skills / name
+            path_sk.mkdir(parents=True)
+            (path_sk / "SKILL.md").write_text(f"---\nname: {name}\n---\n{body}", encoding="utf-8")
+
+        (path_src_skills / "p-fake-src" / "SKILL.md").write_text("# Source Only\n", encoding="utf-8")
+        path_rule_md = path_rules / "writing-guide.md"
+        path_rule_md.write_text(
+            "---\ntrigger: model_decision\ndescription: 写作时读\n---\n# 禁词红线\n禁止使用 utilize\n",
+            encoding="utf-8",
+        )
+        path_rule_always = path_rules / "hard-always.md"
+        path_rule_always.write_text(
+            "---\ntrigger: always_on\ndescription: 常驻\n---\n# 常驻红线\n",
+            encoding="utf-8",
+        )
+
+        path_tx = path_tmp / "transcript.jsonl"
+        path_marker_dir = path_tmp / "markers"
+        path_marker_dir.mkdir()
+
+        def mk_read(p):
+            # 模拟 agy transcript.jsonl 中二次 JSON 转义的 Windows/Posix 路径
+            return json.dumps({
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "read_file", "args": {"Path": json.dumps(str(p))}}],
+            })
+
+        llines_pre = [
+            mk_read(path_skills / "p-code-style" / "SKILL.md"),
+            mk_read(path_src_skills / "p-fake-src" / "SKILL.md"),
+            mk_read(path_rule_md),
+            mk_read(path_rule_always),
+            json.dumps({"type": "USER_INPUT", "content": "请用 /p-article-polishing 润色"}),
+        ]
+        path_tx.write_text("\n".join(llines_pre) + "\n", encoding="utf-8")
+
+        dict_payload = {
+            "hookEventName": "PreInvocation",
+            "conversationId": "conv-restore-1",
+            "transcriptPath": str(path_tx),
+            "cwd": str(path_tmp / "proj"),
+        }
+
+        # 1. 未发生压缩（0 CHECKPOINT）-> 空返回，不写 marker
+        assert rcc.check_pre_invocation(dict_payload, path_marker_dir=path_marker_dir, lpath_skill_root=[path_skills]) == {}
+
+        # 2. 写入第 1 次 CHECKPOINT -> 一次性全量回灌 p-code-style、p-article-polishing 与 writing-guide.md；
+        #    跳过 skills-using 源码与 always_on 规则
+        cp_line = json.dumps({"type": "CHECKPOINT", "content": "# Resuming from a compaction"})
+        path_tx.write_text("\n".join(llines_pre + [cp_line]) + "\n", encoding="utf-8")
+        dict_out1 = rcc.check_pre_invocation(dict_payload, path_marker_dir=path_marker_dir, lpath_skill_root=[path_skills])
+        lstep1 = dict_out1.get("injectSteps") or []
+        assert len(lstep1) == 1, dict_out1
+        msg1 = lstep1[0]["systemMessage"]["systemMessage"]
+        assert "<!-- agy-compact-restore:c1 -->" in msg1, msg1
+        assert "<!-- agy-compact-restored-skills: p-code-style, p-article-polishing -->" in msg1, msg1
+        assert "Rule A" in msg1 and "Rule B" in msg1 and "禁止使用 utilize" in msg1, msg1
+        assert "Source Only" not in msg1 and "常驻红线" not in msg1, msg1
+
+        # 3. 同一轮压缩再次调用 PreInvocation -> 命中 marker 幂等空返回
+        assert rcc.check_pre_invocation(dict_payload, path_marker_dir=path_marker_dir, lpath_skill_root=[path_skills]) == {}
+
+        # 4. 协同 require_skill_agy：已由 compact-restore 回灌的 p-code-style 写 .py 直接放行；
+        #    未加载过的 p-md2word 写含 docx 脚本照常拦 1 次
+        r_allow_py = rsg.check_tool_call(
+            {
+                "conversationId": "conv-restore-1",
+                "transcriptPath": str(path_tx),
+                "cwd": str(path_tmp / "proj"),
+                "toolCall": {"name": "write_file", "args": {"Path": "demo.py", "Content": "x = 1\n"}},
+            },
+            path_gate=PATH_GATE,
+            path_marker_dir=path_marker_dir,
+            lpath_skill_root=[path_skills],
+        )
+        assert r_allow_py == {}, r_allow_py
+
+        r_deny_md2w = rsg.check_tool_call(
+            {
+                "conversationId": "conv-restore-1",
+                "transcriptPath": str(path_tx),
+                "cwd": str(path_tmp / "proj"),
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "python md2word_rl.py"}},
+            },
+            path_gate=PATH_GATE,
+            path_marker_dir=path_marker_dir,
+            lpath_skill_root=[path_skills],
+        )
+        assert r_deny_md2w.get("decision") == "deny" and "p-md2word" in r_deny_md2w.get("reason", ""), r_deny_md2w
+
+        # 5. 模拟重启清空 marker，但 transcript 已有宿主注入的 SYSTEM_MESSAGE：
+        #    a) compact-restore 不重复注入；b) require_skill_agy 依然放行 p-code-style
+        for path_m in list(path_marker_dir.glob("agy-compact-restore-*")):
+            path_m.unlink()
+        sys_injected_line = json.dumps({"type": "SYSTEM_MESSAGE", "content": msg1})
+        path_tx.write_text("\n".join(llines_pre + [cp_line, sys_injected_line]) + "\n", encoding="utf-8")
+        assert rcc.check_pre_invocation(dict_payload, path_marker_dir=path_marker_dir, lpath_skill_root=[path_skills]) == {}
+        assert rsg.check_tool_call(
+            {
+                "conversationId": "conv-restore-1",
+                "transcriptPath": str(path_tx),
+                "cwd": str(path_tmp / "proj"),
+                "toolCall": {"name": "write_file", "args": {"Path": "demo2.py", "Content": "y = 2\n"}},
+            },
+            path_gate=PATH_GATE,
+            path_marker_dir=path_marker_dir,
+            lpath_skill_root=[path_skills],
+        ) == {}
+
+        # 6. 第 2 次压缩（跨轮次叠加）：c1 期间新增 p-md2word，c2 后模型先重读了 p-code-style ->
+        #    c2 回灌应包含 p-article-polishing + p-md2word + writing-guide.md，跳过已重读的 p-code-style
+        llines_c2 = llines_pre + [
+            cp_line,
+            sys_injected_line,
+            mk_read(path_skills / "p-md2word" / "SKILL.md"),
+            cp_line,
+            mk_read(path_skills / "p-code-style" / "SKILL.md"),
+        ]
+        path_tx.write_text("\n".join(llines_c2) + "\n", encoding="utf-8")
+        dict_out2 = rcc.check_pre_invocation(dict_payload, path_marker_dir=path_marker_dir, lpath_skill_root=[path_skills])
+        msg2 = dict_out2["injectSteps"][0]["systemMessage"]["systemMessage"]
+        assert "<!-- agy-compact-restore:c2 -->" in msg2, msg2
+        assert "Rule B" in msg2 and "Rule C" in msg2 and "禁止使用 utilize" in msg2, msg2
+        assert "Rule A" not in msg2, msg2
+
+        # 7. CLI 入口二进制契约与 fail-open（无效 JSON 与正常空返回均 exit 0 + 空 stdout）
+        path_hook = PATH_AGY_ROOT / "hooks" / "restore_compacted_context_agy.py"
+        for raw_in in [b"not-json", b'{"conversationId": "empty"}']:
+            p_run = subprocess.run([sys.executable, str(path_hook)], input=raw_in, capture_output=True, check=True)
+            assert p_run.stdout == b"", p_run.stdout
+
+    print("✅ restore_compacted_context_agy 全部 7 项压缩硬回灌与门禁协同断言通过")
+
+
 if __name__ == "__main__":
     check_skill_gate()
+    check_compaction_restore()
     check_cli_contracts()
     check_skill_md_injection()

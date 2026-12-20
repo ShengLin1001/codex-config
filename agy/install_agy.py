@@ -52,6 +52,7 @@ def check_layout(path_repo_root):
     path_skill_src = path_repo_root / "skills-using" / "root"
     lrequired = [
         path_agy / "hooks" / "require_skill_agy.py",
+        path_agy / "hooks" / "restore_compacted_context_agy.py",
         path_agy / "statusline" / "agy_statusline.py",
         path_gate,
     ] + [path_agy / "agents" / name for name in LAGENT_FILE]
@@ -176,6 +177,7 @@ path_skill_dst = check_skill_target(path_gemini / "config" / "skills")
 ### ================ prepare ================
 lcopy_pair = [
     (path_agy / "hooks" / "require_skill_agy.py", path_gemini / "config" / "hooks" / "require_skill_agy.py"),
+    (path_agy / "hooks" / "restore_compacted_context_agy.py", path_gemini / "config" / "hooks" / "restore_compacted_context_agy.py"),
     (path_gate, path_gemini / "config" / "hooks" / "gate.json"),
     (path_agy / "statusline" / "agy_statusline.py", path_gemini / "antigravity-cli" / "agy_statusline.py"),
 ] + [

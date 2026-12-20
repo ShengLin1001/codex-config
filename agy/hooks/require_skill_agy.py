@@ -59,6 +59,7 @@ RE_SHELL_TARGET = re.compile(
     r"""(?:>>?|\btee\b(?:\s+-a)?)\s*['"]?([^\s'"|;&<>]+)"""
     r"""|\bsed\s+-i\S*\s+[^|;&]*?['"]?([^\s'"|;&<>]+)\s*(?:$|[|;&])"""
 )
+RE_RESTORED_SKILLS = re.compile(r"<!--\s*agy-compact-restored-skills:\s*([^>]*?)\s*-->")
 
 
 def get_gate_table(path_gate, key):
@@ -229,7 +230,12 @@ def get_transcript_state(path_transcript, lcandidate):
     try:
         with path_transcript.open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                if "SKILL.md" not in line and '"USER_INPUT"' not in line and '"CHECKPOINT"' not in line:
+                if (
+                    "SKILL.md" not in line
+                    and '"USER_INPUT"' not in line
+                    and '"CHECKPOINT"' not in line
+                    and "agy-compact-restored-skills:" not in line
+                ):
                     continue
                 try:
                     dict_rec = json.loads(line)
@@ -239,6 +245,12 @@ def get_transcript_state(path_transcript, lcandidate):
                     continue
 
                 rec_type = dict_rec.get("type")
+                if rec_type not in ("USER_INPUT", "PLANNER_RESPONSE", "CHECKPOINT") and "agy-compact-restored-skills:" in line:
+                    for match in RE_RESTORED_SKILLS.finditer(line):
+                        for raw_skill in match.group(1).split(","):
+                            skill = raw_skill.strip()
+                            if skill in scandidate:
+                                sloaded.add(skill)
                 if rec_type == "CHECKPOINT":
                     compact_epoch += 1
                     sloaded.clear()
@@ -337,6 +349,24 @@ def check_tool_call(dict_payload, path_gate=PATH_GATE, path_marker_dir=None, lpa
 
     path_transcript = Path(str(dict_payload.get("transcriptPath") or ""))
     sloaded, compact_epoch = get_transcript_state(path_transcript, lrequired)
+
+    # 每个 skill 每轮上下文（压缩后重置）最多拦一次，避免模型死循环。
+    if path_marker_dir is None:
+        path_marker_dir = Path(os.environ.get("TEMP") or os.environ.get("TMPDIR") or "/tmp")
+    conv_id = str(dict_payload.get("conversationId") or "unknown")
+
+    # 协同 restore_compacted_context_agy.py：压缩后已由 PreInvocation 注入原文的 skill 视为已加载。
+    if compact_epoch > 0:
+        path_restore_marker = path_marker_dir / f"agy-compact-restore-{conv_id}-c{compact_epoch}.json"
+        if path_restore_marker.is_file():
+            try:
+                dict_restored = json.loads(path_restore_marker.read_text(encoding="utf-8"))
+                for skill in dict_restored.get("restored_skills") or []:
+                    if skill in lrequired:
+                        sloaded.add(skill)
+            except (OSError, ValueError, TypeError):
+                pass
+
     lmissing = get_installed_skill(
         [s for s in lrequired if s not in sloaded],
         dict_payload,
@@ -345,10 +375,6 @@ def check_tool_call(dict_payload, path_gate=PATH_GATE, path_marker_dir=None, lpa
     if not lmissing:
         return {}
 
-    # 每个 skill 每轮上下文（压缩后重置）最多拦一次，避免模型死循环。
-    if path_marker_dir is None:
-        path_marker_dir = Path(os.environ.get("TEMP") or os.environ.get("TMPDIR") or "/tmp")
-    conv_id = str(dict_payload.get("conversationId") or "unknown")
     lblock = [
         skill
         for skill in lmissing
