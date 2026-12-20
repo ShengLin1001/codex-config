@@ -36,8 +36,8 @@ description: "Use ONLY when the user asks to audit, reflect on, or distill reusa
    `编号 | 现象与原文/批注证据 | 复发与根因 (R1–R4) | 拟落点 | 精确改法（含删旧/配对项）`
 2. 五路分流与硬红线：
    - **丢弃**：一次性任务细节或已解决的偶发操作（显式列出不记理由，防规则膨胀）。
-   - **`deja` 记忆**：低频坑或环境事实（`<= 220` 字；**单点归属**：已落规则或 Skill 严禁重复写 `deja`）。
+   - **`deja` 记忆**：低频坑或环境事实（目标 `<= 180` 字、硬上限 `<= 220` 字；拟落 `deja` 前必核对证据包已有 `deja` 笔记索引或跑 `deja(mode="recall")` 确认不重复；**单点归属**：已落规则或 Skill 严禁重复写 `deja`）。
    - **项目规则**：`<workspace>/.agents/rules/*.md` 或项目 `AGENTS.md`，严守 `<= 60` 行且 `<= 8 KB`（超限同步提议删旧/拆分）；注意 `agy` 向上发现遇嵌套 `.git` 即止。
    - **上游 Skill / 全局规则**：**一律改单一真源 `F:\core\codex-config\`（`zcm6`：`~/mysoft/pei/codex-config`），严禁直改 `~/.gemini/config/` / `~/.claude/skills/` / `~/.agents/skills/` 副本**；进常驻规则须过晋升三门槛（跨会话 ≥2 次或红线、不可 1 秒现查、最小作用域）。
    - **确定性防线**：`gate.json` 门禁、校验脚本或交付前强制检查命令。
-3. 等用户逐项勾批后再执行：改指令文件前加载 `p-agent-doc-writing`，改脚本/代码前加载 `p-code-style`；涉及 `codex-config` 时最后按用户指示提交并跑 `pei_ai_univ_sync.py` 同步多端。
+3. 等用户逐项勾批后再执行：若用户延迟数小时后才批复，动手前先核对 `latest-hygiene.md` 修改时间与 `codex-config` 近 3 笔 `git log`，已被定时任务合并落地的项直接跳过防并发冲突；改指令文件前加载 `p-agent-doc-writing`，改脚本/代码前加载 `p-code-style`；涉及 `codex-config` 时最后按用户指示提交并跑 `pei_ai_univ_sync.py` 同步多端。全部批复项落盘验收完成后，在终回复末尾固定附 `<!-- p-learn:settled -->` 供 `daily-memory-hygiene` 精准跳过已闭环旧轮。

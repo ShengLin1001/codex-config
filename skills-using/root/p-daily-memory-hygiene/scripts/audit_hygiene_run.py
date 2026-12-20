@@ -194,6 +194,7 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
     lerror: list[dict] = []
     lpath_edited: list[str] = []
     lremember: list[str] = []
+    lremember_over: list[tuple[int, str]] = []
     lsend_msg: list[str] = []
     expect_deja_cli = False
 
@@ -252,7 +253,8 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
                 dict_p["cr_tokens"] += int(dict_step.get("cache_read_tokens") or 0)
                 dict_p["out_tokens"] += int(dict_step.get("output_tokens") or 0)
                 dict_p["usd"] += calc_step_usd(dict_step, dict_pricing)
-            for tc in dict_rec.get("tool_calls") or []:
+            lfull_tc = (json.loads(lfull[idx - 1]).get("tool_calls") or []) if idx <= len(lfull) else []
+            for tc_idx, tc in enumerate(dict_rec.get("tool_calls") or []):
                 name = str(tc.get("name") or "")
                 dict_args = tc.get("args") or {}
                 if name in ("edit_file", "write_file"):
@@ -260,11 +262,21 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
                     if target and target not in lpath_edited:
                         lpath_edited.append(target)
                 elif name == "mcp_deja_deja" and "remember" in str(dict_args.get("mode") or ""):
-                    lremember.append(str(dict_args.get("q") or "").strip('"')[:160])
+                    s_q = str(dict_args.get("q") or "").strip('"')
+                    if tc_idx < len(lfull_tc) and lfull_tc[tc_idx].get("name") == "mcp_deja_deja":
+                        s_fq = str((lfull_tc[tc_idx].get("args") or {}).get("q") or "").strip('"')
+                        if len(s_fq) > len(s_q):
+                            s_q = s_fq
+                    lremember.append(s_q[:160])
+                    if len(s_q) > 220:
+                        lremember_over.append((len(s_q), s_q[:90]))
                 elif name == "call_mcp_tool" and "deja" in str(dict_args.get("ServerName") or "").lower():
                     raw_margs = dict_args.get("Arguments")
                     if isinstance(raw_margs, dict) and "remember" in str(raw_margs.get("mode") or ""):
-                        lremember.append(str(raw_margs.get("q") or "").strip('"')[:160])
+                        s_q = str(raw_margs.get("q") or "").strip('"')
+                        lremember.append(s_q[:160])
+                        if len(s_q) > 220:
+                            lremember_over.append((len(s_q), s_q[:90]))
                     elif isinstance(raw_margs, str) and "remember" in raw_margs:
                         lremember.append(raw_margs.strip('"')[:160])
                 elif name == "run_command":
@@ -294,6 +306,7 @@ def summarize_transcript(path_brain: Path, cid: str, dict_pricing: dict, extract
         "lerror": lerror,
         "lpath_edited": lpath_edited,
         "lremember": lremember,
+        "lremember_over": lremember_over,
         "lsend_msg": lsend_msg,
     }
 
@@ -482,6 +495,11 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
     dict_n = dict_art["notes"]
     dict_sc = dict_art["sidecar"]
     print(f"  {'✅' if dict_n['exists'] and not dict_n['bom'] and not dict_n['lbad'] else '❌'} notes.jsonl: lines={dict_n['lines']}, bom={dict_n['bom']}, bad={dict_n['lbad']}")
+    if dict_main.get("lremember_over"):
+        for n_len, s_prev in dict_main["lremember_over"]:
+            print(f"  ⚠️  deja 写入超 220 字上限 ({n_len} 字): {s_prev}...")
+    elif dict_main["lremember"]:
+        print(f"  ✅ 本轮写入的 {len(dict_main['lremember'])} 条 deja 笔记均 <= 220 字")
     print(f"  {'✅' if dict_sc['valid'] and not dict_sc['bom'] else '❌'} sidecar.json: valid={dict_sc['valid']}, bom={dict_sc['bom']}, grants={dict_sc['grants']}")
 
     print(f"\n--- 5. 触发窗口周边会话（前24h ~ 后15m，共 {len(lwin)} 条，供漏扫与竞态核对） ---")
@@ -553,7 +571,7 @@ def run_self_test() -> int:
                 "output_tokens": 10_000,
                 "tool_calls": [
                     {"name": "edit_file", "args": {"Path": '"F:/demo/.agents/rules/a.md"'}},
-                    {"name": "mcp_deja_deja", "args": {"mode": '"remember"', "q": '"mcp note"'}},
+                    {"name": "mcp_deja_deja", "args": {"mode": '"remember"', "q": '"' + ("超" * 230) + '"'}},
                     {"name": "run_command", "args": {"CommandLine": '"deja remember --help"'}},
                 ],
             },
@@ -600,6 +618,7 @@ def run_self_test() -> int:
         assert len(dict_sum["lphase"]) == 2 and dict_sum["total_turns"] == 3, dict_sum
         assert len(dict_sum["lerror"]) == 1 and dict_sum["lpath_edited"] == ["F:/demo/.agents/rules/a.md"], dict_sum
         assert len(dict_sum["lremember"]) == 3, dict_sum
+        assert len(dict_sum["lremember_over"]) == 1 and dict_sum["lremember_over"][0][0] == 230, dict_sum
     print("✅ audit_hygiene_run 自检全部通过")
     return 0
 

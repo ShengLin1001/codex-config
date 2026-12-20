@@ -16,6 +16,7 @@ Functions:
     extract_antigravity_session: Parse one Antigravity session with checkpoint eviction, /btw, and subagents.
     extract_generic_transcript: Parse a Claude Code or Codex JSONL transcript passed via -transcript.
     get_git_roots: Deduplicate git repository roots from explicit paths or touched workspace files.
+    get_existing_deja_notes: Read compact index of active deja notes.jsonl entries for deduplication.
     extract_git_evidence: Collect session-window git log commits and inline annotation diff hunks.
     build_evidence_markdown: Render all 6 evidence blocks within the configured byte budget.
     run_self_test: Assert-based unit tests covering UI comments, /btw pbtxt, checkpoints, and cutoffs.
@@ -37,6 +38,7 @@ MAX_SUBAGENT_CHARS = 1500
 MAX_GIT_DIFF_LINES_PER_COMMIT = 80
 MAX_TOTAL_GIT_DIFF_LINES = 320
 MAX_ERROR_ITEMS = 40
+MAX_DEJA_INDEX_ITEMS = 50
 
 RE_USER_REQ = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.S)
 RE_ADD_META = re.compile(r"<ADDITIONAL_METADATA>\s*(.*?)\s*</ADDITIONAL_METADATA>", re.S)
@@ -736,6 +738,59 @@ def get_git_roots(lpath_hint: list[Path]) -> list[Path]:
     return lroot
 
 
+def get_existing_deja_notes(
+    path_notes: Path | None = None,
+    set_forgotten: set[str] | None = None,
+    max_items: int = MAX_DEJA_INDEX_ITEMS,
+) -> list[str]:
+    """Read a compact index of active deja notes.jsonl entries to prevent duplicate deja proposals."""
+    if path_notes is None:
+        s_appdata = os.environ.get("APPDATA")
+        if s_appdata:
+            path_notes = Path(s_appdata) / "deja" / "notes.jsonl"
+        else:
+            path_cand_mac = Path.home() / "Library" / "Application Support" / "deja" / "notes.jsonl"
+            path_cand_lin = Path.home() / ".local" / "share" / "deja" / "notes.jsonl"
+            path_notes = path_cand_mac if path_cand_mac.is_file() else path_cand_lin
+    if not path_notes.is_file():
+        return []
+
+    set_skip = set_forgotten
+    if set_skip is None:
+        set_skip = set()
+        path_deja = Path(r"D:\software\ai\deja-vu\deja.exe")
+        cmd = [str(path_deja) if path_deja.exists() else "deja", "forget", "--list"]
+        try:
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3
+            )
+            for ln in proc.stdout.splitlines():
+                s_ln = ln.strip()
+                if s_ln.startswith("deja:deja-") and "suppresses nothing" not in s_ln:
+                    set_skip.add(s_ln.split("\t", 1)[0].split()[0])
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    lout: list[str] = []
+    for line_no, ln in enumerate(path_notes.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        if not ln.strip():
+            continue
+        try:
+            dict_n = json.loads(ln)
+        except json.JSONDecodeError:
+            continue
+        raw_ts = str(dict_n.get("ts") or "")
+        ts_val = parse_iso_ts(raw_ts)
+        day_str = datetime.fromtimestamp(ts_val).strftime("%Y-%m-%d") if ts_val > 0 else raw_ts[:10]
+        proj = str(dict_n.get("project") or "-")
+        note_key = f"deja:deja-{day_str}-{proj.replace('/', '-')}"
+        if note_key in set_skip:
+            continue
+        txt = re.sub(r"\s+", " ", str(dict_n.get("text") or "")).strip()[:120]
+        lout.append(f"[{day_str}] ({proj} | L{line_no}) {txt}")
+    return lout[-max_items:]
+
+
 def extract_git_evidence(
     lpath_repo: list[Path],
     ts_min: float,
@@ -855,6 +910,7 @@ def build_evidence_markdown(
     max_bytes: int,
     max_step: int,
     s_before_ts: str,
+    ldeja_notes: list[str] | None = None,
 ) -> str:
     """Render all 6 structured evidence blocks within max_bytes, preserving 100% of User/UI comments//btw."""
     lline: list[str] = [
@@ -967,12 +1023,16 @@ def build_evidence_markdown(
         for fp in dict_s["lspecial"]:
             if fp not in lspecial_all:
                 lspecial_all.append(fp)
-    lline.append("## 5. 触达的特殊文档提醒（按需另查）")
+    lline.append("## 5. 触达的特殊文档提醒（按需另查）与近期有效 `deja` 笔记索引（去重用）")
     if lspecial_all:
         for fp in lspecial_all:
             lline.append(f"- `{fp}`")
     else:
         lline.append("- (无 `.docx`/`.pptx`/`.pdf`/`inbox.md` 触达记录)")
+    if ldeja_notes:
+        lline.append(f"- 近期有效 `deja` 笔记（末 {len(ldeja_notes)} 条，拟落 `deja` 前必先查重）：")
+        for s_note in ldeja_notes:
+            lline.append(f"  - {s_note}")
     lline.append("")
 
     # Block 2: Full lossless U+A main dialogue (soft-trim assistant prose ONLY if budget exceeded).
@@ -1077,6 +1137,18 @@ def run_self_test() -> None:
     assert "%%批注：请改短句%%" in w_new and len(w_new) <= 360, f"长段变更窗口截断失效: {w_new}"
     print("✅ 测试 3：长单行段落变更窗口与行内批注完整保留")
 
+    # 4. Verify active deja notes index skips tombstones and keeps line numbers.
+    with tempfile.TemporaryDirectory() as tmp_d:
+        path_dn = Path(tmp_d) / "notes.jsonl"
+        path_dn.write_text(
+            json.dumps({"ts": "2026-12-18T02:00:00Z", "project": "scratch/ai_agent", "text": "旧已作废条目"}) + "\n"
+            + json.dumps({"ts": "2026-12-19T02:00:00Z", "project": "scratch/ai_agent", "text": "有效缓存坑条目"}) + "\n",
+            encoding="utf-8",
+        )
+        ldn = get_existing_deja_notes(path_dn, set_forgotten={"deja:deja-2026-12-18-scratch-ai_agent"})
+        assert len(ldn) == 1 and "L2)" in ldn[0] and "有效缓存坑条目" in ldn[0], ldn
+        print("✅ 测试 4：已有有效 deja 笔记索引提取与作废过滤通过")
+
     print("🎉 自测全部通过")
 
 
@@ -1158,7 +1230,15 @@ def main(largv: list[str] | None = None) -> None:
 
     ### main
     lgit = extract_git_evidence(lpath_repo, ts_min, ts_max, include_uncommitted=include_uncommitted)
-    md_out = build_evidence_markdown(lsess, lgit, max_bytes=max_bytes, max_step=args.max_step, s_before_ts=args.before_ts)
+    ldeja_notes = get_existing_deja_notes() if include_uncommitted else []
+    md_out = build_evidence_markdown(
+        lsess,
+        lgit,
+        max_bytes=max_bytes,
+        max_step=args.max_step,
+        s_before_ts=args.before_ts,
+        ldeja_notes=ldeja_notes,
+    )
 
     if args.out:
         path_out = Path(args.out).expanduser().resolve()
