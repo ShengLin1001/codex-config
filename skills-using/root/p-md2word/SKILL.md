@@ -1,6 +1,6 @@
 ---
 name: p-md2word
-description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebuttal, or academic manuscript into a Word (.docx) document for PJ, or tuning Word typography, fixed line spacing, native subscripts/superscripts, LaTeX/OMML/VisualTeX MathType formulas, Navigation Pane headings (Reviewer/Question/Figure/Table), DOI reference hyperlinks, and figure layout/compression. Do NOT generate or reformat an academic .docx from Markdown without loading this skill first. 触发：md 转 word、生成 word 版、导出 docx、审稿回复 word、response letter word、word 排版、word 固定行距、word 公式、word 导航栏标题、word 上下标、word 超链接、VisualTeX、word 压缩、p-md2word。"
+description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebuttal, or academic manuscript into a Word (.docx) document for PJ, injecting surgical Track Changes edits into an existing MathType-OLE .docx, or tuning Word typography, fixed line spacing, native subscripts/superscripts, LaTeX/OMML/VisualTeX MathType formulas, Navigation Pane headings (Reviewer/Question/Figure/Table), DOI reference hyperlinks, and figure layout/compression. Do NOT generate, reformat, or batch-edit an academic .docx without loading this skill first. 触发：md 转 word、生成 word 版、导出 docx、审稿回复 word、response letter word、word 审阅模式、修订模式合稿、word 排版、word 固定行距、word 公式、word 导航栏标题、word 上下标、word 超链接、VisualTeX、word 压缩、p-md2word。"
 ---
 
 # P MD2Word
@@ -74,7 +74,10 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 - 全部插图采用内联模式（`wp:inline`）、水平居中、单倍行距（绝不设 `exact`），图片段强制 `keep_with_next = True` 绑定紧随的 `Heading 3` 图注；多行审稿人引文内的 `<br>` 拆成独立段落。
 - 等比缩放：宽多面板图（宽高比 `>= 1.15`）铺至 `14.5 cm`，方图/纵长图按比例收窄至 `10.5–14.5 cm` 且单图高度封顶 `18.8 cm`。
 - **默认控体积重采样（成品 ≤5 MB，常规 ~3 MB）**：按插图在 Word 中的实际印刷宽度 × **`300 dpi`** 做 Lanczos 重采样，默认以 **4:4:4 JPEG（`subsampling=0`, `quality=85`, `optimize=True`）**嵌入（防 4:2:0 色度下采样糊掉细彩线与坐标轴；不改动原图 PNG）。需无损归档时传 `-img_codec png`（或 `-img_dpi 0` 保留原分辨率）。
-- **已转 MathType OLE 终稿的补压与纯文本微调**：无需重跑 VisualTeX；补压时直接从原图主 PNG 按 `wp:inline` 印刷宽重采样并原位替换 zip 内 `word/media/`，同步更新 `word/_rels/document.xml.rels` 与 `[Content_Types].xml`（严禁对已降采样图二次重压）；若已转 OLE 终稿仅需微调 1–2 句纯文本，直接用 `officecli` 原位定点替换该句纯文本即可零损保留全部 `Equation.DSMT4` OLE 与固定行距。
+- **已转 MathType OLE 终稿的补压与审阅模式原地合稿（零损保留 OLE 与批注）**：
+  - 严禁对已含 MathType 7 OLE / 导师修订 / 批注的 `.docx` 重导全稿后再用 Word「比较文档」合稿（VisualTeX 重建 OLE 二进制会导致全部公式被标成删改）。
+  - 改用 `scripts/apply_word_track_changes.py` 通过声明式 JSON 原地注入原生 Word Track Changes（支持 `replace`、`insert_hyperlinks`、`delete_fields`、`underline`、`delete_paragraphs`、`clear_highlight`、`replace_images` 七类操作，按 1-based `para` 或唯一 `anchor` 定位；默认作者 `AI-Rev`、新增文本 `#7030A0` 紫字、DOI 统一 `#0070C0` 蓝字单下划线，内置外层 `<w:ins>` 自动拆分、`CT_RPr`/`CT_Settings` 严格 XSD 排序及 OLE/批注数量守恒校验）。
+  - 仅在需要**新增复杂数学公式**时才走 `md2word_*.py` + VisualTeX 重建；若只做 1–2 句无审阅痕迹的纯文本微调，可直接用 `officecli` 原位替换；补压插图严禁对已降采样图二次重压。
 
 ## 标准转换、VisualTeX 批量转 MathType 与验收命令
 
@@ -108,6 +111,14 @@ powershell -NoProfile -File <本 skill 目录>/scripts/open_word_visualtex.ps1 -
 # 4. （VisualTeX 转换后）对比 OMML 备份校验四维度格式并自动补回误剥离的 Heading 3 图注加粗 + 导出 PDF 渲染目检
 python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Letter.docx \
   -omml_backup path/to/Response_Letter_omml.docx -fix_visualtex_bold -export_pdf_dir /tmp/word_preview
+
+# 5. （已有 MathType OLE / 导师修订稿）审阅模式原地合稿：先查段落号与 <OBJ> 位置，再按声明式 JSON 注入并双校验
+python <本 skill 目录>/scripts/apply_word_track_changes.py -input path/to/Response_Letter.docx -dump_paragraphs -filter "Fig\. R1"
+python <本 skill 目录>/scripts/apply_word_track_changes.py \
+  -input path/to/Response_Letter.docx \
+  -output path/to/Response_Letter_tracked.docx \
+  -edits path/to/edits.json \
+  -author AI-Rev -insert_color 7030A0 -fix_doi_styles -fix_lnnum_schema
 ```
 
 ## 交付前自检
