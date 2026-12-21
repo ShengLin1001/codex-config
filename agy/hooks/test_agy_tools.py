@@ -14,6 +14,7 @@ sys.path.insert(0, str(PATH_AGY_ROOT / "statusline"))
 
 import require_skill_agy as rsg
 import restore_compacted_context_agy as rcc
+import guard_empty_stop_agy as ges
 import agy_statusline as asl
 
 PATH_GATE = Path(__file__).resolve().parents[2] / "claude" / "hooks" / "gate.json"
@@ -531,8 +532,90 @@ def check_compaction_restore():
     print("✅ restore_compacted_context_agy 全部 7 项压缩硬回灌与门禁协同断言通过")
 
 
+def check_empty_stop_guard():
+    with tempfile.TemporaryDirectory() as tmp:
+        path_tmp = Path(tmp)
+        path_tx = path_tmp / "transcript_full.jsonl"
+        path_marker_dir = path_tmp / "markers"
+        path_marker_dir.mkdir()
+
+        def mk_payload(**kwargs):
+            dict_base = {
+                "hookEventName": "Stop",
+                "conversationId": "conv-empty-1",
+                "transcriptPath": str(path_tx),
+                "terminationReason": "NO_TOOL_CALL",
+                "continuationActive": False,
+                "executionNum": 0,
+                "fullyIdle": True,
+            }
+            dict_base.update(kwargs)
+            return dict_base
+
+        # 1. 复现真实空响应 bug（6327 output tokens 全在 thinking，content 仅 "\n"，无 tool_calls）-> 必须 continue
+        llines_bug = [
+            json.dumps({"step_index": 71, "type": "SYSTEM_MESSAGE", "status": "DONE", "content": "subagent done"}),
+            json.dumps({
+                "step_index": 72, "type": "PLANNER_RESPONSE", "status": "DONE",
+                "model": "gemini-4-neon-xhigh", "output_tokens": 6327,
+                "content": "\n", "thinking": "long internal plan...",
+            }),
+        ]
+        path_tx.write_text("\n".join(llines_bug) + "\n", encoding="utf-8")
+        dict_out1 = ges.check_stop_event(mk_payload(), path_marker_dir=path_marker_dir)
+        assert dict_out1.get("decision") == "continue", dict_out1
+        assert "step #72" in dict_out1.get("reason", "") and "6327" in dict_out1.get("reason", ""), dict_out1
+
+        # 2. 同一 step_index 重入 -> 命中防重 marker，放行（绝不死循环）
+        assert ges.check_stop_event(mk_payload(), path_marker_dir=path_marker_dir) == {}
+
+        # 3. continuationActive=True 或 executionNum>0 -> 放行
+        assert ges.check_stop_event(mk_payload(conversationId="conv-empty-2", continuationActive=True), path_marker_dir=path_marker_dir) == {}
+        assert ges.check_stop_event(mk_payload(conversationId="conv-empty-3", executionNum=1), path_marker_dir=path_marker_dir) == {}
+
+        # 4. 非 NO_TOOL_CALL（手动取消 / 报错 / 超限）-> 放行
+        for reason in ["USER_CANCELED", "ERROR", "MAX_INVOCATIONS"]:
+            assert ges.check_stop_event(
+                mk_payload(conversationId=f"conv-r-{reason}", terminationReason=reason),
+                path_marker_dir=path_marker_dir,
+            ) == {}
+
+        # 5. 合法回复（含极短等待符 "⋯" 或正常正文）-> 放行
+        for idx, text in enumerate(["⋯", "\n\n⋯", "已完成。\n✓"]):
+            path_tx.write_text(
+                json.dumps({"step_index": 80 + idx, "type": "PLANNER_RESPONSE", "status": "DONE", "content": text}) + "\n",
+                encoding="utf-8",
+            )
+            assert ges.check_stop_event(mk_payload(conversationId=f"conv-ok-{idx}"), path_marker_dir=path_marker_dir) == {}
+
+        # 6. 含 tool_calls 或 status!=DONE 或非 PLANNER_RESPONSE -> 放行
+        for idx, rec in enumerate([
+            {"step_index": 90, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "", "tool_calls": [{"name": "read_file"}]},
+            {"step_index": 91, "type": "PLANNER_RESPONSE", "status": "ERROR", "content": ""},
+            {"step_index": 92, "type": "GENERIC", "status": "DONE", "content": ""},
+        ]):
+            path_tx.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+            assert ges.check_stop_event(mk_payload(conversationId=f"conv-skip-{idx}"), path_marker_dir=path_marker_dir) == {}
+
+        # 7. 大文件尾部反向分块读取（>100 KB transcript 末条空响应）-> 正确命中
+        big_prefix = json.dumps({"step_index": 1, "type": "GENERIC", "status": "DONE", "content": "x" * 120000})
+        empty_tail = json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "status": "DONE", "output_tokens": 4997, "content": "  \r\n"})
+        path_tx.write_text(big_prefix + "\n" + empty_tail + "\n", encoding="utf-8")
+        dict_big = ges.check_stop_event(mk_payload(conversationId="conv-big"), path_marker_dir=path_marker_dir)
+        assert dict_big.get("decision") == "continue" and "step #2" in dict_big.get("reason", ""), dict_big
+
+        # 8. CLI 入口二进制契约与 fail-open（无效 JSON 与缺失 transcript 均 exit 0 + 空 stdout）
+        path_hook = PATH_AGY_ROOT / "hooks" / "guard_empty_stop_agy.py"
+        for raw_in in [b"not-json", b'{"terminationReason": "NO_TOOL_CALL", "transcriptPath": "/no/such/file.jsonl"}']:
+            p_run = subprocess.run([sys.executable, str(path_hook)], input=raw_in, capture_output=True, check=True)
+            assert p_run.stdout == b"", p_run.stdout
+
+    print("✅ guard_empty_stop_agy 全部 8 项空响应自动续跑与防死循环断言通过")
+
+
 if __name__ == "__main__":
     check_skill_gate()
     check_compaction_restore()
+    check_empty_stop_guard()
     check_cli_contracts()
     check_skill_md_injection()
