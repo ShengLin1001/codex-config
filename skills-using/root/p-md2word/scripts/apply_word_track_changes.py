@@ -6,6 +6,8 @@ without regenerating OLE binaries or triggering Word's destructive Compare Docum
 
 Functions:
     collect_active_stream: Extract active paragraph text (atomic barriers -> U+E000) and run spans.
+    accept_revisions_by_authors: Selectively accept tracked revisions by author while preserving all comments.
+    strip_run_color: Strip review-only highlight text color (e.g. #7030A0) while protecting hyperlinks.
     apply_tracked_replace: Apply word-level tracked <w:del>/<w:ins> replacement inside a paragraph.
     insert_tracked_hyperlinks: Insert clickable <w:hyperlink><w:ins> nodes after an anchor marker.
     delete_tracked_field: Mark a complex Word HYPERLINK field (and optional prefix) as deleted.
@@ -15,6 +17,7 @@ Functions:
     replace_image_in_docx: Resample and swap an inline figure in word/media/ with proportional EMU.
     fix_all_doi_styles: Enforce #0070C0 blue + single underline on all http(s) hyperlinks/fields.
     fix_lnnum_schema: Remove schema-invalid w:countBy="0" / w:start="0" on <w:lnNumType>.
+    resolve_output_path_with_lock_check: Detect Word lock files and optionally pick a non-conflicting path.
     apply_edits_to_docx: Orchestrate declarative JSON edits and integrity verification on a .docx.
     dump_paragraphs: Inspect 1-based paragraph indices, styles, OLE/image counts, and active text.
     run_self_test: Run end-to-end synthetic verification (including check_word_rl and officecli).
@@ -62,10 +65,33 @@ A = f"{{{A_NS}}}"
 REL = f"{{{REL_NS}}}"
 CT = f"{{{CT_NS}}}"
 
-DEFAULT_AUTHOR = "AI-Rev"
-DEFAULT_INSERT_COLOR = "7030A0"  # Deep purple: clearly distinct from black, #0070C0 blue, #FF0000 red, #2F5496 dark blue
+DEFAULT_AUTHOR = "Jun Pei"
+DEFAULT_INSERT_COLOR = "7030A0"  # Deep purple for self-review rounds; use -mode for_advisor (inherit) for advisor copy
 DOI_BLUE = "0070C0"
 ATOMIC_BARRIER = "\uE000"
+
+DICT_MODE_PRESETS: dict[str, dict[str, Any]] = {
+    "self_review": {
+        "insert_color": DEFAULT_INSERT_COLOR,
+        "fix_doi_styles": True,
+        "fix_lnnum_schema": True,
+        "enable_track_revisions": True,
+    },
+    "for_advisor": {
+        "insert_color": None,
+        "fix_doi_styles": True,
+        "fix_lnnum_schema": True,
+        "enable_track_revisions": True,
+    },
+    "make_baseline": {
+        "insert_color": None,
+        "fix_doi_styles": False,
+        "fix_lnnum_schema": True,
+        "enable_track_revisions": False,
+    },
+}
+
+LSTRIP_COLOR_TARGETS = ("remove", "black", "yellow_highlight")
 
 # Strict OOXML CT_RPr element ordering (ECMA-376) to satisfy officecli validate / Word XSD
 LRPR_ORDER = [
@@ -1389,13 +1415,261 @@ def resolve_paragraph(lpara: list[etree._Element], dict_op: dict[str, Any]) -> t
     return idx + 1, lpara[idx]
 
 
+def accept_revisions_by_authors(
+    root: etree._Element,
+    set_authors: set[str],
+    accept_all: bool = False,
+    drop_empty_accepted_paras: bool = True,
+) -> dict[str, int]:
+    """Selectively accept tracked revisions by specified authors while preserving 100% of comments.
+
+    Args:
+        root: Parsed word/document.xml root element.
+        set_authors: Author names (w:author) whose revisions should be accepted.
+        accept_all: If True, accept revisions from every author (still preserving all comments).
+        drop_empty_accepted_paras: Remove accidental empty paragraphs whose paragraph-mark
+            insertion was just accepted and contain no text, drawings, OLEs, or comments.
+
+    Returns:
+        Counts dict for ins_unwrapped, del_removed, pr_change_removed, and blank_para_removed.
+    """
+    dict_count = {
+        "ins_unwrapped": 0,
+        "del_removed": 0,
+        "pr_change_removed": 0,
+        "blank_para_removed": 0,
+    }
+    if not accept_all and not set_authors:
+        return dict_count
+
+    def _matches_author(el: etree._Element) -> bool:
+        if accept_all:
+            return True
+        return el.attrib.get(f"{W}author", "") in set_authors
+
+    lpara_accepted_mark: list[etree._Element] = []
+
+    # 1. Remove deleted content and move-range markers authored by target authors
+    for tag in ("del", "moveFrom", "moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd"):
+        for el in list(root.iter(f"{W}{tag}")):
+            if _matches_author(el):
+                parent = el.getparent()
+                if parent is not None:
+                    parent.remove(el)
+                    dict_count["del_removed"] += 1
+
+    # 2. Unwrap insertions and moveTo bottom-up so nested structures lift cleanly
+    for tag in ("ins", "moveTo"):
+        for el in reversed(list(root.iter(f"{W}{tag}"))):
+            if not _matches_author(el):
+                continue
+            parent = el.getparent()
+            if parent is None:
+                continue
+            grand = parent.getparent()
+            if (
+                etree.QName(parent).localname == "rPr"
+                and grand is not None
+                and etree.QName(grand).localname == "pPr"
+            ):
+                p_owner = grand.getparent()
+                parent.remove(el)
+                if p_owner is not None and etree.QName(p_owner).localname == "p":
+                    lpara_accepted_mark.append(p_owner)
+                dict_count["ins_unwrapped"] += 1
+                continue
+            idx = list(parent).index(el)
+            lchild = list(el)
+            for k, ch in enumerate(lchild):
+                el.remove(ch)
+                parent.insert(idx + k, ch)
+            parent.remove(el)
+            dict_count["ins_unwrapped"] += 1
+
+    # 3. Remove property-change audit records authored by target authors
+    for tag in ("rPrChange", "pPrChange", "tblPrChange", "trPrChange", "tcPrChange", "sectPrChange", "tblGridChange"):
+        for el in list(root.iter(f"{W}{tag}")):
+            if _matches_author(el):
+                parent = el.getparent()
+                if parent is not None:
+                    parent.remove(el)
+                    dict_count["pr_change_removed"] += 1
+
+    # 4. Drop accidental blank paragraphs left solely by an accepted Enter key (never drop comments/OLEs/sectPr)
+    if drop_empty_accepted_paras and lpara_accepted_mark:
+        body = root.find(f"{W}body")
+        set_seen: set[etree._Element] = set()
+        for p in lpara_accepted_mark:
+            if p in set_seen or p.getparent() is not body:
+                continue
+            set_seen.add(p)
+            stream, _ = collect_active_stream(p)
+            has_protected = (
+                bool(stream.strip())
+                or p.find(f".//{W}drawing") is not None
+                or p.find(f".//{W}object") is not None
+                or p.find(f".//{W}pict") is not None
+                or p.find(f".//{W}commentReference") is not None
+                or p.find(f".//{W}commentRangeStart") is not None
+                or p.find(f".//{W}commentRangeEnd") is not None
+                or p.find(f".//{W}sectPr") is not None
+                or p.find(f".//{W}del") is not None
+                or p.find(f".//{W}ins") is not None
+            )
+            if not has_protected and body is not None:
+                body.remove(p)
+                dict_count["blank_para_removed"] += 1
+
+    return dict_count
+
+
+def strip_run_color(
+    root: etree._Element,
+    rels_root: etree._Element | None,
+    target_hex: str,
+    replace_mode: str = "remove",
+) -> int:
+    """Strip a temporary self-review color (e.g. #7030A0) from runs while protecting external hyperlinks.
+
+    Args:
+        root: Parsed word/document.xml root element.
+        rels_root: Optional parsed document.xml.rels element.
+        target_hex: Normalized 6-digit uppercase hex color to strip.
+        replace_mode: One of 'remove' (inherit default color), 'black' (#000000), or 'yellow_highlight'.
+
+    Returns:
+        Number of runs updated.
+    """
+    if replace_mode not in LSTRIP_COLOR_TARGETS:
+        fail(f"Unsupported -strip_color_to {replace_mode!r}; choose from {LSTRIP_COLOR_TARGETS}")
+    hex_upper = target_hex.upper()
+    set_http_rids: set[str] = set()
+    if rels_root is not None:
+        for rel in rels_root:
+            if rel.attrib.get("Target", "").lower().startswith(("http://", "https://")):
+                set_http_rids.add(rel.attrib.get("Id", ""))
+
+    # Collect protected runs inside native external <w:hyperlink> or complex HYPERLINK fields
+    # Store lxml Elements directly (never id(el), as lxml recycles transient proxy addresses!)
+    set_protected_runs: set[etree._Element] = set()
+    for hl in root.iter(f"{W}hyperlink"):
+        rid = hl.attrib.get(f"{R}id", "")
+        if not rid or not set_http_rids or rid in set_http_rids:
+            for r_el in hl.iter(f"{W}r"):
+                set_protected_runs.add(r_el)
+    for p in root.iter(f"{W}p"):
+        state = "outside"
+        linstr: list[str] = []
+        is_http = False
+        for r_el in p.iter(f"{W}r"):
+            fc = r_el.find(f"{W}fldChar")
+            if fc is not None:
+                ft = fc.attrib.get(f"{W}fldCharType", "")
+                if ft == "begin":
+                    state = "instr"
+                    linstr = []
+                    is_http = False
+                elif ft == "separate":
+                    is_http = bool(RE_HYPERLINK_INSTR.search("".join(linstr)))
+                    state = "display"
+                elif ft == "end":
+                    state = "outside"
+                    linstr = []
+                    is_http = False
+                continue
+            if state == "instr":
+                linstr.append("".join(it.text or "" for it in r_el.findall(f"{W}instrText")))
+            elif state == "display" and is_http:
+                set_protected_runs.add(r_el)
+
+    n_stripped = 0
+    for r_el in root.iter(f"{W}r"):
+        if r_el in set_protected_runs:
+            continue
+        rpr = r_el.find(f"{W}rPr")
+        if rpr is None:
+            continue
+        # Strip target color on both active rPr and any nested rPrChange/rPr snapshot
+        lrpr_check = [rpr]
+        rchg = rpr.find(f"{W}rPrChange")
+        if rchg is not None and rchg.find(f"{W}rPr") is not None:
+            lrpr_check.append(rchg.find(f"{W}rPr"))
+        for rpr_cur in lrpr_check:
+            c_el = rpr_cur.find(f"{W}color")
+            if c_el is None or c_el.attrib.get(f"{W}val", "").upper() != hex_upper:
+                continue
+            if replace_mode == "remove":
+                remove_rpr_child(rpr_cur, "color")
+            elif replace_mode == "black":
+                set_rpr_child(rpr_cur, "color", {f"{W}val": "000000"})
+            elif replace_mode == "yellow_highlight":
+                remove_rpr_child(rpr_cur, "color")
+                if rpr_cur is rpr:
+                    set_rpr_child(rpr_cur, "highlight", {f"{W}val": "yellow"})
+            if rpr_cur is rpr:
+                n_stripped += 1
+    return n_stripped
+
+
 def count_integrity_metrics(root: etree._Element, dict_files: dict[str, bytes]) -> dict[str, int]:
-    """Snapshot OLE object, comment reference, and embedding binary counts for integrity checks."""
+    """Snapshot OLE object, comment reference, comments.xml, and embedding binary counts."""
+    n_xml_comments = 0
+    if "word/comments.xml" in dict_files:
+        c_root = etree.fromstring(dict_files["word/comments.xml"])
+        n_xml_comments = len(c_root.findall(f"{W}comment"))
     return {
         "ole_objects": sum(1 for _ in root.iter(f"{W}object")),
         "comment_refs": sum(1 for _ in root.iter(f"{W}commentReference")),
+        "xml_comments": n_xml_comments,
         "embeddings": sum(1 for name in dict_files if name.startswith("word/embeddings/")),
     }
+
+
+def _has_word_lock_file(path_docx: Path) -> Path | None:
+    """Return matching Word temporary lock file (~$*.docx) if present beside path_docx."""
+    if not path_docx.parent.exists():
+        return None
+    name = path_docx.name
+    lcandidate = [path_docx.parent / f"~${name}"]
+    if len(name) > 2:
+        lcandidate.append(path_docx.parent / f"~${name[2:]}")
+    for path_lock in lcandidate:
+        if path_lock.exists():
+            return path_lock
+    return None
+
+
+def resolve_output_path_with_lock_check(path_output: Path, fallback_on_lock: bool = False) -> Path:
+    """Verify path_output is writable (not locked by Word); optionally pick _v2/_v3 fallback."""
+    path_lock = _has_word_lock_file(path_output)
+    is_locked = path_lock is not None
+    if not is_locked and path_output.exists():
+        try:
+            with open(path_output, "r+b"):
+                pass
+        except PermissionError:
+            is_locked = True
+    if not is_locked:
+        return path_output
+    if not fallback_on_lock:
+        fail(
+            f"Output file is currently open/locked in Word: {path_output}\n"
+            f"   Close it in Word first, or re-run with -fallback_on_lock to save a _v2 copy."
+        )
+    for ver in range(2, 100):
+        path_alt = path_output.with_name(f"{path_output.stem}_v{ver}{path_output.suffix}")
+        if _has_word_lock_file(path_alt) is not None:
+            continue
+        if path_alt.exists():
+            try:
+                with open(path_alt, "r+b"):
+                    pass
+            except PermissionError:
+                continue
+        warn(f"{path_output.name} is open/locked in Word; writing to {path_alt.name} instead.")
+        return path_alt
+    fail(f"Could not find an unlocked fallback filename near {path_output}.")
+    return path_output
 
 
 def save_docx_archive(path_src: Path, path_dst: Path, dict_files: dict[str, bytes]) -> None:
@@ -1465,6 +1739,11 @@ def apply_edits_to_docx(
     fix_lnnum_schema_flag: bool,
     enable_track_revisions: bool,
     dry_run: bool = False,
+    accept_authors: list[str] | None = None,
+    drop_empty_accepted_paras: bool = True,
+    strip_color: str | None = None,
+    strip_color_to: str = "remove",
+    fallback_on_lock: bool = False,
 ) -> dict[str, Any]:
     """Execute declarative JSON edit operations on a .docx package and verify integrity."""
     if not path_input.exists():
@@ -1483,11 +1762,34 @@ def apply_edits_to_docx(
         fail("word/document.xml missing <w:body>.")
 
     dict_before = count_integrity_metrics(root, dict_files)
+
+    # 0. Optional selective acceptance of prior author revisions (always preserves 100% of comments)
+    laccept = [a.strip() for a in (accept_authors or []) if a.strip()]
+    accept_all_flag = "*" in laccept
+    set_accept = set(a for a in laccept if a != "*")
+    dict_acc = accept_revisions_by_authors(
+        root,
+        set_authors=set_accept,
+        accept_all=accept_all_flag,
+        drop_empty_accepted_paras=drop_empty_accepted_paras,
+    )
+    if laccept:
+        print(
+            f"  ✅ Accepted revisions for {laccept}: "
+            f"ins={dict_acc['ins_unwrapped']}, del={dict_acc['del_removed']}, "
+            f"prChange={dict_acc['pr_change_removed']}, blank_paras_dropped={dict_acc['blank_para_removed']} "
+            f"(all comments preserved)"
+        )
+
     id_alloc = IdAlloc(root)
     lpara = list(body.iter(f"{W}p"))
 
     dict_stats: dict[str, Any] = {
         "paragraphs_total": len(lpara),
+        "accepted_ins": dict_acc["ins_unwrapped"],
+        "accepted_del": dict_acc["del_removed"],
+        "accepted_pr_change": dict_acc["pr_change_removed"],
+        "accepted_blank_paras": dict_acc["blank_para_removed"],
         "images_replaced": 0,
         "highlights_cleared": 0,
         "replace_entries": 0,
@@ -1496,9 +1798,11 @@ def apply_edits_to_docx(
         "fields_deleted": 0,
         "paragraphs_deleted": 0,
         "underlines_applied": 0,
+        "color_runs_stripped": 0,
         "doi_runs_fixed": 0,
         "lnnum_attrs_fixed": 0,
         "dup_ids_fixed": 0,
+        "output_path": str(path_output) if path_output else "",
     }
 
     # 1. Replace inline figures
@@ -1585,19 +1889,27 @@ def apply_edits_to_docx(
         if n_ur == 0:
             warn(f"P{pno:03d}: underline range already had single underline on all runs.")
 
-    # 8. Post-passes: DOI hyperlink style enforcement, lnNumType XSD repair, revision ID dedup
+    # 8. Post-passes: optional strip review color, DOI hyperlink style enforcement, lnNumType XSD repair, ID dedup
+    if strip_color:
+        dict_stats["color_runs_stripped"] = strip_run_color(root, rels_root, strip_color, replace_mode=strip_color_to)
+        print(
+            f"  ✅ Stripped #{strip_color} from {dict_stats['color_runs_stripped']} run(s) "
+            f"(mode={strip_color_to}, hyperlinks protected)"
+        )
     if fix_doi_styles_flag:
         dict_stats["doi_runs_fixed"] = fix_all_doi_styles(root, rels_root)
     if fix_lnnum_schema_flag:
         dict_stats["lnnum_attrs_fixed"] = fix_lnnum_schema(root)
     dict_stats["dup_ids_fixed"] = fix_duplicate_revision_ids(root, id_alloc)
 
-    # 9. Structural integrity verification
+    # 9. Structural integrity verification (OLEs, comments.xml & comment references must NEVER be dropped)
     dict_after = count_integrity_metrics(root, dict_files)
     dict_stats["ole_before"] = dict_before["ole_objects"]
     dict_stats["ole_after"] = dict_after["ole_objects"]
     dict_stats["comments_before"] = dict_before["comment_refs"]
     dict_stats["comments_after"] = dict_after["comment_refs"]
+    dict_stats["xml_comments_before"] = dict_before["xml_comments"]
+    dict_stats["xml_comments_after"] = dict_after["xml_comments"]
     dict_stats["embeddings_before"] = dict_before["embeddings"]
     dict_stats["embeddings_after"] = dict_after["embeddings"]
 
@@ -1605,9 +1917,13 @@ def apply_edits_to_docx(
         fail(
             f"MathType OLE count changed unexpectedly: {dict_before['ole_objects']} -> {dict_after['ole_objects']}"
         )
-    if dict_after["comment_refs"] != dict_before["comment_refs"]:
+    if dict_after["comment_refs"] < dict_before["comment_refs"]:
         fail(
-            f"Comment reference count changed unexpectedly: {dict_before['comment_refs']} -> {dict_after['comment_refs']}"
+            f"Comment reference guard triggered: {dict_before['comment_refs']} -> {dict_after['comment_refs']} (comments must never be dropped)"
+        )
+    if dict_after["xml_comments"] < dict_before["xml_comments"]:
+        fail(
+            f"comments.xml guard triggered: {dict_before['xml_comments']} -> {dict_after['xml_comments']} (advisor comments must never be deleted)"
         )
     if dict_after["embeddings"] != dict_before["embeddings"]:
         fail(
@@ -1633,18 +1949,25 @@ def apply_edits_to_docx(
         print(f"📊 Dry-run complete (no file written): {path_input.name}")
     else:
         assert path_output is not None
-        save_docx_archive(path_input, path_output, dict_files)
-        size_mb = path_output.stat().st_size / (1024 * 1024)
-        print(f"🎉 Saved tracked .docx: {path_output.name} ({size_mb:.2f} MB)")
+        path_final = resolve_output_path_with_lock_check(path_output, fallback_on_lock=fallback_on_lock)
+        try:
+            save_docx_archive(path_input, path_final, dict_files)
+        except PermissionError:
+            path_final = resolve_output_path_with_lock_check(path_output, fallback_on_lock=fallback_on_lock)
+            save_docx_archive(path_input, path_final, dict_files)
+        dict_stats["output_path"] = str(path_final)
+        size_mb = path_final.stat().st_size / (1024 * 1024)
+        print(f"🎉 Saved tracked .docx: {path_final.name} ({size_mb:.2f} MB)")
 
     print(
-        f"📊 Summary: replace={dict_stats['replace_entries']} ({dict_stats['replace_word_ops']} word-ops), "
+        f"📊 Summary: accepted(ins={dict_stats['accepted_ins']},del={dict_stats['accepted_del']}), "
+        f"replace={dict_stats['replace_entries']} ({dict_stats['replace_word_ops']} word-ops), "
         f"hyperlinks={dict_stats['hyperlinks_inserted']}, deleted_fields={dict_stats['fields_deleted']}, "
         f"deleted_paras={dict_stats['paragraphs_deleted']}, underlines={dict_stats['underlines_applied']}, "
-        f"images={dict_stats['images_replaced']}, highlights_cleared={dict_stats['highlights_cleared']}, "
+        f"images={dict_stats['images_replaced']}, color_stripped={dict_stats['color_runs_stripped']}, "
         f"doi_fixed={dict_stats['doi_runs_fixed']}, lnnum_fixed={dict_stats['lnnum_attrs_fixed']} | "
         f"OLEs={dict_after['ole_objects']}/{dict_before['ole_objects']}, "
-        f"comments={dict_after['comment_refs']}/{dict_before['comment_refs']}"
+        f"comments={dict_after['xml_comments']}/{dict_before['xml_comments']} (refs={dict_after['comment_refs']})"
     )
     return dict_stats
 
@@ -1996,6 +2319,59 @@ def run_self_test() -> int:
         n_dumped = dump_paragraphs(path_dst, pattern="methodological")
         assert n_dumped == 1, n_dumped
 
+        # 10. Verify default author == 'Jun Pei', -accept_authors ProfGao (preserving comments), and -strip_color
+        path_advisor = path_tmp / "sample_for_advisor.docx"
+        dict_stats_adv = apply_edits_to_docx(
+            path_input=path_dst,
+            path_output=path_advisor,
+            dict_cfg={},
+            path_base_dir=path_tmp,
+            author=DEFAULT_AUTHOR,
+            date_iso="2026-12-21T18:05:00Z",
+            insert_color=None,
+            fix_doi_styles_flag=True,
+            fix_lnnum_schema_flag=True,
+            enable_track_revisions=True,
+            dry_run=False,
+            accept_authors=["ProfGao"],
+            strip_color=DEFAULT_INSERT_COLOR,
+            strip_color_to="remove",
+        )
+        assert dict_stats_adv["accepted_ins"] >= 1, dict_stats_adv
+        assert dict_stats_adv["color_runs_stripped"] >= 1, dict_stats_adv
+        assert dict_stats_adv["comments_after"] == 1 and dict_stats_adv["xml_comments_after"] == 1, dict_stats_adv
+
+        with zipfile.ZipFile(path_advisor, "r") as zf:
+            root_adv = etree.fromstring(zf.read("word/document.xml"))
+        lrev_auth_adv = {
+            el.attrib.get(f"{W}author", "")
+            for el in root_adv.iter()
+            if etree.QName(el).localname in LREVISION_TAGS
+        }
+        assert "ProfGao" not in lrev_auth_adv, f"ProfGao revision remained: {lrev_auth_adv}"
+        assert lrev_auth_adv == {DEFAULT_AUTHOR}, f"Expected sole author {DEFAULT_AUTHOR!r}, got {lrev_auth_adv}"
+        # Zero #7030A0 purple runs remain, while #0070C0 hyperlinks remain intact
+        n_purple = sum(
+            1 for c in root_adv.iter(f"{W}color") if c.attrib.get(f"{W}val", "").upper() == DEFAULT_INSERT_COLOR
+        )
+        n_blue = sum(
+            1 for c in root_adv.iter(f"{W}color") if c.attrib.get(f"{W}val", "").upper() == DOI_BLUE
+        )
+        assert n_purple == 0, f"Expected 0 purple runs after strip, found {n_purple}"
+        assert n_blue >= 4, f"Expected protected blue DOI runs >= 4, found {n_blue}"
+        if officecli_bin:
+            proc2 = subprocess.run(
+                [officecli_bin, "validate", str(path_advisor)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=dict_env,
+            )
+            if proc2.returncode != 0:
+                fail(f"officecli validate failed on advisor copy: {proc2.stdout}\n{proc2.stderr}")
+            print("  ✅ Tested -accept_authors + -strip_color + default author='Jun Pei' + comment preservation")
+
     print("✅ All apply_word_track_changes.py built-in self-test assertions passed.")
     return 0
 
@@ -2008,12 +2384,39 @@ def parse_args(largv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("-input", default="", help="Path to source .docx file.")
     parser.add_argument("-output", default="", help="Path to output tracked .docx file.")
     parser.add_argument("-edits", default="", help="Path to declarative JSON edit specification.")
+    parser.add_argument(
+        "-mode",
+        default="",
+        choices=["", "self_review", "for_advisor", "make_baseline"],
+        help="Preset workflow mode: self_review (purple), for_advisor (inherit black), or make_baseline.",
+    )
     parser.add_argument("-author", default="", help=f"Track Changes w:author (default: {DEFAULT_AUTHOR}).")
     parser.add_argument("-date", default="", help="Track Changes ISO-8601 UTC w:date (default: current UTC).")
     parser.add_argument(
         "-insert_color",
         default="",
         help=f"6-digit hex color for newly inserted runs, or 'inherit' (default: {DEFAULT_INSERT_COLOR}).",
+    )
+    parser.add_argument(
+        "-accept_authors",
+        default="",
+        help="Comma-separated author names whose revisions are accepted first (e.g. 'Yang Gao' or '*'); comments are always preserved.",
+    )
+    parser.add_argument(
+        "-keep_empty_accepted_paras",
+        action="store_true",
+        help="Do not drop empty blank paragraphs whose accepted paragraph-mark insertion left an empty line.",
+    )
+    parser.add_argument(
+        "-strip_color",
+        default="",
+        help="Optional 6-digit hex color to strip from non-hyperlink runs (e.g. '7030A0' before sending to advisor).",
+    )
+    parser.add_argument(
+        "-strip_color_to",
+        default="remove",
+        choices=list(LSTRIP_COLOR_TARGETS),
+        help="How to replace -strip_color: remove (inherit black), black (#000000), or yellow_highlight.",
     )
     parser.add_argument(
         "-fix_doi_styles",
@@ -2029,6 +2432,11 @@ def parse_args(largv: list[str] | None = None) -> argparse.Namespace:
         "-no_track_on",
         action="store_true",
         help="Do not force <w:trackRevisions/> in word/settings.xml.",
+    )
+    parser.add_argument(
+        "-fallback_on_lock",
+        action="store_true",
+        help="If -output is currently locked/open in Word, save to <stem>_v2.docx instead of failing.",
     )
     parser.add_argument(
         "-dump_paragraphs",
@@ -2087,18 +2495,50 @@ def main(largv: list[str] | None = None) -> None:
         path_base_dir = path_edits.parent
 
     dict_opt = dict_cfg.get("options", {}) if isinstance(dict_cfg.get("options"), dict) else {}
+    mode_name = args.mode.strip() or str(dict_opt.get("mode", "")).strip()
+    if mode_name and mode_name not in DICT_MODE_PRESETS:
+        fail(f"Unknown -mode {mode_name!r}; expected one of {list(DICT_MODE_PRESETS.keys())}")
+    dict_preset = DICT_MODE_PRESETS.get(mode_name, {})
+
     author = args.author.strip() or str(dict_opt.get("author", DEFAULT_AUTHOR)).strip() or DEFAULT_AUTHOR
     date_iso = args.date.strip() or str(dict_opt.get("date", "")).strip() or get_utc_now_iso()
-    raw_color = args.insert_color.strip() if args.insert_color.strip() else dict_opt.get("insert_color", DEFAULT_INSERT_COLOR)
-    insert_color = normalize_color_arg(str(raw_color) if raw_color is not None else None)
-    fix_doi_flag = bool(args.fix_doi_styles or dict_opt.get("fix_doi_styles", False))
-    fix_lnnum_flag = bool(args.fix_lnnum_schema or dict_opt.get("fix_lnnum_schema", False))
-    enable_track = (not args.no_track_on) and bool(dict_opt.get("enable_track_revisions", True))
+
+    if args.insert_color.strip():
+        insert_color = normalize_color_arg(args.insert_color.strip())
+    elif "insert_color" in dict_opt:
+        raw_opt_c = dict_opt["insert_color"]
+        insert_color = normalize_color_arg(str(raw_opt_c) if raw_opt_c is not None else None)
+    elif mode_name:
+        insert_color = dict_preset["insert_color"]
+    else:
+        insert_color = DEFAULT_INSERT_COLOR
+
+    raw_accept = args.accept_authors.strip()
+    if raw_accept:
+        laccept_authors = [s.strip() for s in raw_accept.split(",") if s.strip()]
+    elif isinstance(dict_opt.get("accept_authors"), list):
+        laccept_authors = [str(s).strip() for s in dict_opt["accept_authors"] if str(s).strip()]
+    elif isinstance(dict_opt.get("accept_authors"), str) and dict_opt["accept_authors"].strip():
+        laccept_authors = [s.strip() for s in dict_opt["accept_authors"].split(",") if s.strip()]
+    else:
+        laccept_authors = []
+
+    raw_strip = args.strip_color.strip() or str(dict_opt.get("strip_color", "")).strip()
+    strip_color = normalize_color_arg(raw_strip) if raw_strip else None
+    strip_color_to = args.strip_color_to or str(dict_opt.get("strip_color_to", "remove"))
+
+    fix_doi_flag = bool(args.fix_doi_styles or dict_opt.get("fix_doi_styles", dict_preset.get("fix_doi_styles", False)))
+    fix_lnnum_flag = bool(
+        args.fix_lnnum_schema or dict_opt.get("fix_lnnum_schema", dict_preset.get("fix_lnnum_schema", False))
+    )
+    default_track = dict_preset.get("enable_track_revisions", True)
+    enable_track = (not args.no_track_on) and bool(dict_opt.get("enable_track_revisions", default_track))
     path_output = Path(args.output).resolve() if args.output.strip() else None
 
     print(f"================ ▶️ Applying Word Track Changes: {path_input.name}")
     print(
-        f"📍 Config: author={author!r}, insert_color={insert_color or 'inherit'}, "
+        f"📍 Config: mode={mode_name or 'custom'}, author={author!r}, insert_color={insert_color or 'inherit'}, "
+        f"accept_authors={laccept_authors}, strip_color={strip_color or 'none'}({strip_color_to}), "
         f"fix_doi_styles={fix_doi_flag}, fix_lnnum_schema={fix_lnnum_flag}, dry_run={args.dry_run}"
     )
     ### prepare to here
@@ -2116,21 +2556,34 @@ def main(largv: list[str] | None = None) -> None:
         fix_lnnum_schema_flag=fix_lnnum_flag,
         enable_track_revisions=enable_track,
         dry_run=args.dry_run,
+        accept_authors=laccept_authors,
+        drop_empty_accepted_paras=not args.keep_empty_accepted_paras,
+        strip_color=strip_color,
+        strip_color_to=strip_color_to,
+        fallback_on_lock=args.fallback_on_lock,
     )
     ### main to here
 
 
 # Manual test scenarios (uncomment one to run inside an IDE)
 # test_args_self = ["-self_test"]
-# test_args_dump = ["-input", "Response_Letter.docx", "-dump_paragraphs", "-filter", r"Fig\. R1"]
-# test_args_apply = [
-#     "-input", "Response_Letter.docx",
-#     "-output", "Response_Letter_tracked.docx",
-#     "-edits", "edits_rl.json",
-#     "-author", "AI-Rev",
-#     "-insert_color", "7030A0",
-#     "-fix_doi_styles",
-#     "-fix_lnnum_schema",
+# test_args_baseline = [
+#     "-input", "Response_Letter_from_advisor.docx",
+#     "-output", "Response_Letter_baseline_after_advisor.docx",
+#     "-mode", "make_baseline",
+#     "-accept_authors", "Yang Gao",
+# ]
+# test_args_self_review = [
+#     "-input", "Response_Letter_prev_round.docx",
+#     "-output", "Response_Letter_self_review.docx",
+#     "-edits", "edits_round.json",
+#     "-mode", "self_review",
+# ]
+# test_args_advisor = [
+#     "-input", "Response_Letter_baseline_after_advisor.docx",
+#     "-output", "Response_Letter_for_advisor.docx",
+#     "-edits", "edits_cumulative.json",
+#     "-mode", "for_advisor",
 # ]
 
 if __name__ == "__main__":
