@@ -19,6 +19,8 @@ Functions:
     is_explicit_skill      -- 判断 skill 是否仅显式调用
     generate_agy_skill_md  -- 给 SKILL.md frontmatter 注入 disable-model-invocation
     copy_skill             -- 复制单个 skill 目录到安装副本（显式 skill 注入开关）
+    get_agent_files        -- 动态收集 agy/agents/*.md（保排序与非空校验）
+    get_rule_files         -- 收集跨平台通用 rules 与当前平台专属 rules
     build_parser           -- 构造 CLI 参数解析器
 """
 
@@ -30,7 +32,6 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
-LAGENT_FILE = ["p-reviewer.md", "p-advisor-gaoyang.md"]
 LSKIP_PART = ["__pycache__", ".git"]
 RE_EXPLICIT = re.compile(r"^\s*allow_implicit_invocation:\s*false\b", re.MULTILINE)
 KEY_DISABLE = "disable-model-invocation"
@@ -45,23 +46,35 @@ def warn(msg):
     print(f"⚠️  {msg}")
 
 
+def get_agent_files(path_agy):
+    """动态扫描 agy/agents/*.md（保排序与非空校验），避免新增 subagent 漏同步。"""
+    path_agents = path_agy / "agents"
+    if not path_agents.is_dir():
+        fail(f"缺少 agents 源目录：{path_agents}")
+    lagent = sorted(path_agents.glob("*.md"))
+    if not lagent:
+        fail(f"agents 源目录为空（未找到 *.md）：{path_agents}")
+    return lagent
+
+
 def check_layout(path_repo_root):
-    """校验结构性前提：agy 资产目录、复用的 gate.json 与 skills 源目录均存在。"""
+    """校验结构性前提：agy 资产目录、动态扫描的 agents、复用的 gate.json 与 skills 源目录均存在。"""
     path_agy = path_repo_root / "agy"
     path_gate = path_repo_root / "claude" / "hooks" / "gate.json"
     path_skill_src = path_repo_root / "skills-using" / "root"
+    lagent = get_agent_files(path_agy)
     lrequired = [
         path_agy / "hooks" / "require_skill_agy.py",
         path_agy / "hooks" / "restore_compacted_context_agy.py",
         path_agy / "statusline" / "agy_statusline.py",
         path_gate,
-    ] + [path_agy / "agents" / name for name in LAGENT_FILE]
+    ] + lagent
     for path_item in lrequired:
         if not path_item.is_file():
             fail(f"缺少上游文件：{path_item}")
     if not path_skill_src.is_dir():
         fail(f"缺少 skills 源目录：{path_skill_src}")
-    return path_agy, path_gate, path_skill_src
+    return path_agy, path_gate, path_skill_src, lagent
 
 
 def check_skill_target(path_skill_dst):
@@ -170,7 +183,7 @@ def build_parser():
 args = build_parser().parse_args()
 path_repo_root = Path(args.repo_root).resolve()
 path_gemini = Path(args.gemini_dir).resolve()
-path_agy, path_gate, path_skill_src = check_layout(path_repo_root)
+path_agy, path_gate, path_skill_src, lagent = check_layout(path_repo_root)
 path_skill_dst = check_skill_target(path_gemini / "config" / "skills")
 ### to here
 
@@ -181,8 +194,8 @@ lcopy_pair = [
     (path_gate, path_gemini / "config" / "hooks" / "gate.json"),
     (path_agy / "statusline" / "agy_statusline.py", path_gemini / "antigravity-cli" / "agy_statusline.py"),
 ] + [
-    (path_agy / "agents" / name, path_gemini / "config" / "agents" / name)
-    for name in LAGENT_FILE
+    (path_agent, path_gemini / "config" / "agents" / path_agent.name)
+    for path_agent in lagent
 ] + [
     (path_rule, path_gemini / "config" / "rules" / path_rule.name)
     for path_rule in get_rule_files(path_agy)

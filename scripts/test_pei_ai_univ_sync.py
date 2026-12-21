@@ -52,6 +52,9 @@ def check_local_isolated_sync():
 
         # 验证 agy 副本、显式开关注入、codex 镜像、claude 链接、claude hooks & agents
         assert (path_home / ".gemini" / "config" / "hooks" / "require_skill_agy.py").is_file()
+        assert (path_home / ".gemini" / "config" / "agents" / "p-reviewer.md").is_file()
+        assert (path_home / ".gemini" / "config" / "agents" / "p-advisor-gaoyang.md").is_file()
+        assert (path_home / ".gemini" / "config" / "agents" / "p-prose-editor.md").is_file()
         assert (path_home / ".gemini" / "config" / "skills" / "p-response-letter" / "SKILL.md").is_file()
         assert (path_home / ".agents" / "skills" / "p-response-letter" / "SKILL.md").is_file()
         assert (path_home / ".agents" / "skills" / "third-party-keep" / "SKILL.md").is_file()
@@ -61,6 +64,7 @@ def check_local_isolated_sync():
         assert path_cl_resp.resolve() == (path_home / ".agents" / "skills" / "p-response-letter").resolve()
         assert (path_home / ".claude" / "agents" / "p-reviewer.md").is_file()
         assert (path_home / ".claude" / "agents" / "p-advisor-gaoyang.md").is_file()
+        assert (path_home / ".claude" / "agents" / "p-prose-editor.md").is_file()
 
         dict_cfg = json.loads(path_claude_cfg.read_text(encoding="utf-8"))
         assert dict_cfg.get("customFlag") == "keep-me", dict_cfg

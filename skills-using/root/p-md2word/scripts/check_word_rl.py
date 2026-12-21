@@ -14,7 +14,7 @@ Checks enforced:
    10. All inline images (<wp:inline>) live in paragraphs with <w:keepNext/> enabled AND never exact line spacing.
    11. 3-level Navigation Pane headings present (H1 Reviewers, H2 Questions, H3 Figure/Table captions).
    12. For Response Letters (H1 starts with 'Reviewer'), every non-first H2 under an H1 has <w:pageBreakBefore/> (unless -no_h2_pagebreak_check).
-   13. Every <w:hyperlink> resolves cleanly to an external http(s) relationship target.
+   13. Every <w:hyperlink> resolves cleanly to an external http(s) relationship target, and all http(s) hyperlink runs (both <w:hyperlink> and Word HYPERLINK fields) enforce #0070C0 blue color + single underline.
    14. A4 portrait page dimensions, standard 2.54/3.175 cm margins, and PAGE footer present.
    15. Optional (-omml_backup): compare 4-dimension character formatting (bold/italic/underline/color) against OMML backup to catch VisualTeX Heading 3 bold stripping, and optionally restore <w:b/> in strict XSD order before <w:bCs/> via -fix_visualtex_bold.
    16. Optional: export PDF via Microsoft Word COM (Windows) and render 150 dpi page PNGs for visual inspection.
@@ -47,6 +47,8 @@ NS = {
 W_NS = NS["w"]
 
 RE_FORBIDDEN_UNI = re.compile(r"[\u00b2\u00b3\u00b9\u2070\u2074-\u2079\u207a\u207b\u2080-\u2089]")
+RE_HYPERLINK_INSTR = re.compile(r"\bHYPERLINK\b.*https?://", re.IGNORECASE)
+EXPECTED_HYPERLINK_COLOR = "0070C0"
 RE_LATEX_REMNANT = re.compile(
     r"(\$|\{\\|\\mathrm|\\text\{|\\bar\{|\\frac\{|\\sqrt\{|\\Delta|\\varepsilon|\\mathbf|\\gamma|"
     r"\\parallel|\\perp|\\(?:sim|approx|times|geq?|leq?|circ)(?![A-Za-z])|"
@@ -222,6 +224,120 @@ def compare_and_fix_omml_backup(
         "other_4d_diffs": n_mismatch_paras,
         "runs_fixed": n_runs_fixed,
     }
+
+
+def check_hyperlink_styles(
+    root: ET.Element,
+    styles_root: ET.Element,
+    dict_rels: dict[str, str],
+) -> tuple[int, list[str]]:
+    """Verify #0070C0 blue + single underline on all http(s) <w:hyperlink> and Word HYPERLINK field runs."""
+    dict_rstyle_basedon: dict[str, str] = {}
+    dict_rstyle_raw: dict[str, tuple[str | None, str | None]] = {}
+    for st in styles_root.findall("w:style", NS):
+        sid = st.attrib.get(_wtag("styleId"), "")
+        bo_el = st.find("w:basedOn", NS)
+        if bo_el is not None:
+            dict_rstyle_basedon[sid] = bo_el.attrib.get(_wtag("val"), "")
+        rpr = st.find("w:rPr", NS)
+        if rpr is not None:
+            c_el = rpr.find("w:color", NS)
+            u_el = rpr.find("w:u", NS)
+            col = c_el.attrib.get(_wtag("val"), "").upper() if c_el is not None else None
+            u_val = u_el.attrib.get(_wtag("val"), "single").lower() if u_el is not None else None
+            dict_rstyle_raw[sid] = (col, u_val)
+
+    def _resolve_rstyle(sid: str) -> tuple[str | None, str | None]:
+        col_res: str | None = None
+        u_res: str | None = None
+        visited: set[str] = set()
+        cur = sid
+        while cur and cur not in visited:
+            visited.add(cur)
+            raw = dict_rstyle_raw.get(cur)
+            if raw is not None:
+                if col_res is None and raw[0]:
+                    col_res = raw[0]
+                if u_res is None and raw[1]:
+                    u_res = raw[1]
+            if col_res is not None and u_res is not None:
+                break
+            cur = dict_rstyle_basedon.get(cur, "")
+        return col_res, u_res
+
+    lbad_style: list[str] = []
+
+    def _inspect_link_run(r_el: ET.Element) -> None:
+        txt = "".join(t_el.text or "" for t_el in r_el.findall("w:t", NS))
+        if not txt.strip():
+            return
+        rpr = r_el.find("w:rPr", NS)
+        col: str | None = None
+        u_val: str | None = None
+        if rpr is not None:
+            c_el = rpr.find("w:color", NS)
+            if c_el is not None:
+                col = c_el.attrib.get(_wtag("val"), "").upper()
+            u_el = rpr.find("w:u", NS)
+            if u_el is not None:
+                u_val = u_el.attrib.get(_wtag("val"), "single").lower()
+            rs_el = rpr.find("w:rStyle", NS)
+            if rs_el is not None and (col is None or u_val is None):
+                st_col, st_u = _resolve_rstyle(rs_el.attrib.get(_wtag("val"), ""))
+                if col is None:
+                    col = st_col
+                if u_val is None:
+                    u_val = st_u
+        if col != EXPECTED_HYPERLINK_COLOR or u_val != "single":
+            lbad_style.append(f"{txt.strip()[:36]} (color={col or 'NONE'}, u={u_val or 'NONE'})")
+
+    # 1. Native <w:hyperlink> external http(s) links
+    for hl in root.findall(".//w:hyperlink", NS):
+        rid = hl.attrib.get(f"{{{NS['r']}}}id", "")
+        target = dict_rels.get(rid, "")
+        if target.startswith("http://") or target.startswith("https://"):
+            for r_el in hl.findall(".//w:r", NS):
+                _inspect_link_run(r_el)
+
+    # 2. Word complex HYPERLINK fields (fldChar begin / instrText / separate / result runs / end)
+    #    and simple <w:fldSimple w:instr="HYPERLINK ..."> fields created during Word review edits
+    n_field_hl = 0
+    for fld_simple in root.findall(".//w:fldSimple", NS):
+        instr = fld_simple.attrib.get(_wtag("instr"), "")
+        if RE_HYPERLINK_INSTR.search(instr):
+            n_field_hl += 1
+            for r_el in fld_simple.findall(".//w:r", NS):
+                _inspect_link_run(r_el)
+
+    for p_el in root.findall(".//w:p", NS):
+        lstack: list[dict[str, object]] = []
+        for r_el in p_el.findall(".//w:r", NS):
+            has_fld_ctrl = False
+            for child in list(r_el):
+                if child.tag == _wtag("fldChar"):
+                    has_fld_ctrl = True
+                    ftype = child.attrib.get(_wtag("fldCharType"), "")
+                    if ftype == "begin":
+                        lstack.append({"instr": "", "in_result": False, "counted": False})
+                    elif ftype == "separate" and lstack:
+                        lstack[-1]["in_result"] = True
+                        if not lstack[-1]["counted"] and RE_HYPERLINK_INSTR.search(str(lstack[-1]["instr"])):
+                            lstack[-1]["counted"] = True
+                            n_field_hl += 1
+                    elif ftype == "end" and lstack:
+                        frame = lstack.pop()
+                        if not frame["counted"] and RE_HYPERLINK_INSTR.search(str(frame["instr"])):
+                            n_field_hl += 1
+                elif child.tag == _wtag("instrText") and lstack and not lstack[-1]["in_result"]:
+                    has_fld_ctrl = True
+                    lstack[-1]["instr"] = str(lstack[-1]["instr"]) + (child.text or "")
+            if not has_fld_ctrl and any(
+                bool(frame["in_result"]) and RE_HYPERLINK_INSTR.search(str(frame["instr"]))
+                for frame in lstack
+            ):
+                _inspect_link_run(r_el)
+
+    return n_field_hl, lbad_style
 
 
 def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bool, dict[str, int]]:
@@ -418,6 +534,7 @@ def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bo
         target = dict_rels.get(rid, "")
         if not (target.startswith("http://") or target.startswith("https://")):
             n_bad_hl += 1
+    n_field_hl, lbad_hl_style = check_hyperlink_styles(root, styles_root, dict_rels)
 
     n_soft_br_justify = 0
     for p in root.findall(".//w:p", NS):
@@ -454,7 +571,9 @@ def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bo
         "heading3_count": n_h3,
         "h2_missing_pagebreak": n_h2_missing_pb,
         "hyperlinks": len(lhl),
+        "field_hyperlinks": n_field_hl,
         "bad_hyperlinks": n_bad_hl,
+        "bad_hyperlink_styles": len(lbad_hl_style),
         "unicode_subsup": len(luni_hits),
         "latex_remnants": len(llatex_hits),
         "images": n_img,
@@ -485,6 +604,12 @@ def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bo
         ("Navigation headings (H1, H2, H3)", (n_h1 > 0 and n_h2 > 0 and h3_ok), f"H1={n_h1}, H2={n_h2}, H3={n_h3}"),
         ("RL non-first H2 have pageBreakBefore", n_h2_missing_pb == 0, f"missing={n_h2_missing_pb} (rl={is_rl_doc})"),
         ("All hyperlinks resolve to http(s)", n_bad_hl == 0, f"{len(lhl) - n_bad_hl}/{len(lhl)}"),
+        (
+            "All http(s) links #0070C0 + underline",
+            len(lbad_hl_style) == 0,
+            f"bad={len(lbad_hl_style)} (xml={len(lhl)}, field={n_field_hl})"
+            + (f" {lbad_hl_style[:3]}" if lbad_hl_style else ""),
+        ),
         ("A4 portrait page setup", pg_ok, str(pg_ok)),
         ("Footer PAGE field present", has_page_field, str(has_page_field)),
     ]
@@ -495,7 +620,7 @@ def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bo
             all_ok = False
     print(
         f"  📍 Native summary: OMML={len(lomath)}, OLE={len(lole)}; vertAlign sup={n_sup}, sub={n_sub}; "
-        f"H1={n_h1}/H2={n_h2}/H3={n_h3}; hyperlinks={len(lhl)}; inline images={n_img}"
+        f"H1={n_h1}/H2={n_h2}/H3={n_h3}; hyperlinks={len(lhl)} (field={n_field_hl}); inline images={n_img}"
     )
     return all_ok, dict_stats
 
@@ -588,6 +713,87 @@ def run_self_test() -> int:
             ltags = [c.tag for c in list(rpr)]
             if _wtag("b") in ltags and _wtag("bCs") in ltags:
                 assert ltags.index(_wtag("b")) < ltags.index(_wtag("bCs")), ltags
+
+        # Verify hyperlink #0070C0 + single underline check on both <w:hyperlink> and Word HYPERLINK fields
+        from docx.opc.constants import RELATIONSHIP_TYPE as RT
+
+        def _append_hl_xml(para, url: str, label: str, col_hex: str | None, underline_val: str | None) -> None:
+            rid = para.part.relate_to(url, RT.HYPERLINK, is_external=True)
+            hl = OxmlElement("w:hyperlink")
+            hl.set(qn("r:id"), rid)
+            r_el = OxmlElement("w:r")
+            rpr = OxmlElement("w:rPr")
+            if col_hex is not None:
+                c_el = OxmlElement("w:color")
+                c_el.set(qn("w:val"), col_hex)
+                rpr.append(c_el)
+            if underline_val is not None:
+                u_el = OxmlElement("w:u")
+                u_el.set(qn("w:val"), underline_val)
+                rpr.append(u_el)
+            r_el.append(rpr)
+            t_el = OxmlElement("w:t")
+            t_el.text = label
+            r_el.append(t_el)
+            hl.append(r_el)
+            para._p.append(hl)
+
+        def _append_field_hl(para, url: str, label: str, col_hex: str | None, underline_val: str | None) -> None:
+            for ftype in ("begin",):
+                r_b = OxmlElement("w:r")
+                fc = OxmlElement("w:fldChar")
+                fc.set(qn("w:fldCharType"), ftype)
+                r_b.append(fc)
+                para._p.append(r_b)
+            r_i = OxmlElement("w:r")
+            it = OxmlElement("w:instrText")
+            it.set(qn("xml:space"), "preserve")
+            it.text = f' HYPERLINK "{url}" '
+            r_i.append(it)
+            para._p.append(r_i)
+            r_s = OxmlElement("w:r")
+            fc_s = OxmlElement("w:fldChar")
+            fc_s.set(qn("w:fldCharType"), "separate")
+            r_s.append(fc_s)
+            para._p.append(r_s)
+            r_res = OxmlElement("w:r")
+            rpr = OxmlElement("w:rPr")
+            if col_hex is not None:
+                c_el = OxmlElement("w:color")
+                c_el.set(qn("w:val"), col_hex)
+                rpr.append(c_el)
+            if underline_val is not None:
+                u_el = OxmlElement("w:u")
+                u_el.set(qn("w:val"), underline_val)
+                rpr.append(u_el)
+            r_res.append(rpr)
+            t_el = OxmlElement("w:t")
+            t_el.text = label
+            r_res.append(t_el)
+            para._p.append(r_res)
+            r_e = OxmlElement("w:r")
+            fc_e = OxmlElement("w:fldChar")
+            fc_e.set(qn("w:fldCharType"), "end")
+            r_e.append(fc_e)
+            para._p.append(r_e)
+
+        path_hl_ok = path_tmp / "hl_ok.docx"
+        doc_hl_ok = Document()
+        p_ok = doc_hl_ok.add_paragraph("See ")
+        _append_hl_xml(p_ok, "https://doi.org/10.1038/s41467-025-56047-x", "Nat. Commun. 2025", "0070C0", "single")
+        _append_field_hl(p_ok, "https://doi.org/10.1016/j.actamat.2026.122000", "Acta Mater. 2026", "0070C0", "single")
+        doc_hl_ok.save(str(path_hl_ok))
+        _, st_hl_ok = check_docx_xml(path_hl_ok, check_h2_pagebreak=False)
+        assert st_hl_ok["hyperlinks"] == 1 and st_hl_ok["field_hyperlinks"] == 1 and st_hl_ok["bad_hyperlink_styles"] == 0, st_hl_ok
+
+        path_hl_bad = path_tmp / "hl_bad.docx"
+        doc_hl_bad = Document()
+        p_bad = doc_hl_bad.add_paragraph("See ")
+        _append_hl_xml(p_bad, "https://doi.org/10.1038/s41467-025-56047-x", "LostColor", "000000", "single")
+        _append_field_hl(p_bad, "https://doi.org/10.1016/j.actamat.2026.122000", "LostUnderline", "0070C0", None)
+        doc_hl_bad.save(str(path_hl_bad))
+        _, st_hl_bad = check_docx_xml(path_hl_bad, check_h2_pagebreak=False)
+        assert st_hl_bad["bad_hyperlink_styles"] == 2, st_hl_bad
 
     print("✅ All check_word_rl.py built-in self-test assertions passed.")
     return 0

@@ -1,6 +1,6 @@
 ---
 name: p-advisor-gaoyang
-description: "Use ONLY when the caller asks for a simulated reading of a group-meeting deck, research talk, manuscript, Response Letter, or figure set from the perspective of an experimental advisor modeled on 浙江大学高扬 (experimental micro/nano mechanics), to rehearse feedback on narrative, style, and figure aesthetics before presenting or submitting. Read-only. A simulation built from public background, never the real person's opinion. Do NOT use for fact-by-fact verification (use p-reviewer). 触发：用高扬老师视角看、导师会怎么看这份 PPT/回复信、组会预演、模拟导师反馈、实验导师视角审阅、成文方式审阅。"
+description: "Use ONLY when the caller asks for a simulated reading of a group-meeting deck, research talk, manuscript, Response Letter, or figure set from the perspective of an experimental advisor modeled on 浙江大学高扬 (experimental micro/nano mechanics), to rehearse feedback on narrative, style, and figure aesthetics before presenting or submitting. Read-only. A simulation built from public background, never the real person's opinion. Do NOT use for fact-by-fact verification (use p-reviewer) or sentence-level prose editing (use p-prose-editor). 触发：用高扬老师视角看、导师会怎么看这份 PPT/回复信、组会预演、模拟导师反馈、实验导师视角审阅、成文方式审阅。"
 subagent: true
 mainAgent: false
 model: inherit

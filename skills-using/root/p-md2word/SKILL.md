@@ -67,7 +67,8 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 
 ### 4. 引用文献超链接（对齐 AM 2026 规范）
 - Response Letter 中括号引用的文献（包括 `Ref. [N]`、`Refs. [N, M]` 以及新补引的 `(Author et al., Journal Vol, Page, Year)`）一律插入 Word 原生可点击 `<w:hyperlink>`（蓝字 `#0070C0` + 单下划线，保留期刊名斜体），指向**经实测核验的真实 DOI (`https://doi.org/...`) 或官方页面 URL**（严禁凭记忆编造 DOI）。
-- 源 `.md` 可直接写标准 Markdown 链接 `[文本](https://doi.org/...)`，或在 `.md` 冻结不改时通过 `-ref_links <path.json>` 注入（JSON 含 `ref_numbers` 与 `citations` 两张映射表）。
+- 源 `.md` 可直接写标准 Markdown 链接 `[文本](https://doi.org/...)`，或在 `.md` 冻结不改时通过 `-ref_links <path.json>` 注入（JSON 含 `ref_numbers` 与 `citations` 两张映射表）；多条 DOI 并列（≥2–3 条）易在两端对齐下撑出大空隙时，改用短引文 Markdown 超链接（如 `([*Nat. Commun.* 2025](https://doi.org/...); [*Acta Mater.* 2026](https://doi.org/...))`）。
+- **样式统一防丢失**：全文所有 DOI/URL 超链接——包括原生 `<w:hyperlink>` 与经 Word 审阅/手工编辑转成的 `HYPERLINK` 域代码（`w:fldChar`/`w:instrText`）——其可见文本 run 必须统一赋 **`#0070C0` 蓝字 + 单下划线**，防止编辑括号或增删字符时丢失样式（由 `check_word_rl.py` 自动校验 `bad_hyperlink_styles == 0`）。
 
 ### 5. 插图缩放、体积控制与分页防拆
 - 全部插图采用内联模式（`wp:inline`）、水平居中、单倍行距（绝不设 `exact`），图片段强制 `keep_with_next = True` 绑定紧随的 `Heading 3` 图注；多行审稿人引文内的 `<br>` 拆成独立段落。
@@ -111,7 +112,7 @@ python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Lette
 
 ## 交付前自检
 
-- [ ] `check_word_rl.py` 15 项全通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`inline_stacked_frac = 0`、`display_eq_exact_clip = 0`、`ole_exact_clip = 0`、`soft_br_in_justify = 0`、`styles_exact_ok = True`、`images_exact_clip = 0`、`missing_keep_next = 0`、`H1/H2/H3` 完整、`bad_hyperlinks = 0`。
+- [ ] `check_word_rl.py` 17 项全通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`inline_stacked_frac = 0`、`display_eq_exact_clip = 0`、`ole_exact_clip = 0`、`soft_br_in_justify = 0`、`styles_exact_ok = True`、`images_exact_clip = 0`、`missing_keep_next = 0`、`H1/H2/H3` 完整、`h2_missing_pagebreak = 0`、`bad_hyperlinks = 0`、`bad_hyperlink_styles = 0`（全部 `<w:hyperlink>` 与 `HYPERLINK` 域均为 `#0070C0` 蓝字 + 单下划线）。
 - [ ] （本机装有 `officecli` 时）`officecli validate <file.docx>` 报 0 errors。
 - [ ] 成品 `.docx` 体积达标（常规审阅/送审 ≤5 MB，约 3 MB；无损归档按需切 `-img_codec png`），目检高密度多面板图与电镜/FFT 小字清晰无锯齿。
 - [ ] 如已用 VisualTeX 转 MathType OLE：全篇 PDF 文本扫描 0 异常 `?`/黑菱形，核对含公式的 `Heading 3` 图注未被 VisualTeX 误剥离加粗（若被剥离，对照 OMML 备份按 `<w:b/>` 在 `<w:bCs/>` 前的 XSD 顺序原位补回），目检确认无斜体数字（如 `b_{30°}`/`b_{90°}`）、无行距忽宽忽窄、无分式/上划线裁切。

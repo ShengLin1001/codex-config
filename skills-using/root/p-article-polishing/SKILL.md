@@ -29,7 +29,7 @@ description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or transl
 
 写完一个断言就问：读者要验证它，得看哪里？
 
-- **主体明确**：主语是具体对象——`Figure 5(a) shows ...`、`We calculate ...`。不用 `It is found that`、`It can be seen that`、无主语观察句，也不让 `this`、`it`、`the effect`、`the condition` 独自承担关键含义。名词化开头改成明确的动作主体。
+- **主体明确**：主语是具体对象——`Figure 5(a) shows ...`、`We calculate ...`。不用 `It is found that`、`It can be seen that`、无主语观察句，也不让 `this`、`it`、`the effect`、`the condition` 独自承担关键含义。名词化开头改成明确的动作主体；避用中式泛指 `that/these/those`（优先 `the + 具体名词`）、无必要的前置计数词（如 `For the Au films` 优于 `For the four Au films`）及空泛前缀 `Across our ...`。
 - **落点唯一、引文必实读 PDF**：结论落到具体的 figure、panel、表、公式、数值或文献；他人工作和领域性断言必须有引用。凡新增或改写涉及他人具体物理结论或机制的文献句，动笔前必先实读项目目录或本机 Zotero 原文 PDF 核验体系与结论，严禁凭记忆或标题归因。定位不了的 `as shown`、`consistent with`、`Where ...`，要么补落点，要么删。
 - **首次出现即定义、禁前向跳引与禁一次性缩写**：缩写、符号、参考态、比较基准、判据、自定义参数须在首次出场处定义；同一概念全文用同一术语，不为避免重复而换近义词；**全文仅出现 1–2 次的术语不强建括号缩写**（如仅用一次不写 `fields of view (FOVs)`）。**严禁前向跳用后文才定义的符号或机制**（前文只用上位词或直观几何/方向描述，不提前裸写未定义记号）；跨段/跨节远距回指公式或概念时直接报简短名称，不让读者翻页回查 `Eq. (1)`。
 - **不让读者补算**：给了原始量，就同时给稿件真正用到的量（差值、百分比、应变、比值）。给了并列关系，就写出对应顺序；`respectively` 只用于数量和顺序严格一致的情况，它救不了含糊的对应。
@@ -71,7 +71,7 @@ description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or transl
 以下为作者确认的默认体例；本次明确指示或目标期刊硬性要求优先。只在任务范围内应用，不据此重改已润色的其他章节。
 
 - 章节名称用 `Section` / `Sections`，包括 `This Section`、`In this Section`，`S` 大写；图表编号用 `Fig. 1`、`Figs. 1 and 2`、`Table 1`。句首作主语时可沿用 `Figure` / `Figures`。
-- 补充材料沿用同一编号体例，只在编号前加 `S`，如 `Fig. S1`、`Table S1`、`Section S1`、`Section S2.2`、`Eq. (S1)`。两个方向的引用都不加出处尾缀：正文引用 SI 不加 `of the Supplementary Material`、不写 `Supplementary Note`；SI 引用正文的 Fig./Eq./Section 不加 `of the main text`，编号有无 `S` 已标明出处。SI 开头说明文献编号沿用正文文献表的声明句保留。**正文引 SI 遵循单指与入句原则**：SI 有专门文字讨论时只指 `Section SX`，仅附补充图无讨论时只指 `Fig. SY`，不同时叠写 `Section SX and Fig. SY`；且优先用 `as detailed in Section SX` / `as shown in Fig. SY` 自然融入句子，不把回复信里省字用的句尾裸括号 `(Section SX)` 搬进正文。
+- 补充材料沿用同一编号体例，只在编号前加 `S`，如 `Fig. S1`、`Table S1`、`Section S1`、`Section S2.2`、`Eq. (S1)`。两个方向的引用默认都不加出处尾缀：正文引用 SI 不加 `of the Supplementary Material`、不写 `Supplementary Note`；SI 引用正文的 Fig./Eq./Section 不加 `of the main text`，编号有无 `S` 已标明出处。**例外**：若补充材料作为期刊独立提交文件且作者/导师要求标明出处，正文引用 `Section S*` / `Fig. S*` / `Table S*` 统一加后缀 `in the Supplementary Material`（覆盖上述默认省略尾缀规则）。SI 开头说明文献编号沿用正文文献表的声明句保留。**正文引 SI 遵循单指与入句原则**：SI 有专门文字讨论时只指 `Section SX`，仅附补充图无讨论时只指 `Fig. SY`，不同时叠写 `Section SX and Fig. SY`；且优先用 `as detailed in Section SX` / `as shown in Fig. SY` 自然融入句子，不把回复信里省字用的句尾裸括号 `(Section SX)` 搬进正文。
 - 子图字母必须用括号括住，如 `Fig. 9(a)`、`Figs. 9(a-c)`、`Figs. 9(a) and 9(b)`，不写 `Fig. 9a`。子图范围的连接号跟随稿件既有写法。
 
 ## 任务边界
