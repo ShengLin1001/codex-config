@@ -57,3 +57,4 @@ description: "ALWAYS invoke BEFORE connecting to or operating remote servers/clu
 - 拟合二阶导（模量/Cij/HOEC）应变扫描用 `Gamma` 奇数网格，不用 `Auto <N>`；判平衡看 E(V) 极小值不看 Pulay 应力；`yin_vasp_plot_all` 汇总树软链只放底层 VASP 文件。
 - `mymetal/post/hoec_energy.py`：≥3 阶只用良态最小典型模式子集恰好求解，其余模式作独立交叉检验。
 - 大批次新体系重算前，先复查历史并行测试或以 1 个代表构型跑小规模并行提速测试，经 PJ 确认参数组合后再提交正式批次；开启 `LELF = .TRUE.`（如 `544-yin` `elf.F`）时**严禁 `KPAR > 1`**（会直接报错）。
+- **CI-NEB 预优化与优化器选型**：大体系 DFT CI-NEB 前优先用廉价势（EAM/MLIP）跑 plain-NEB（禁开 climbing，防便宜势拉崩协同路径），再逐像静态预算初始 `CHGCAR`（留备份防覆盖）后紧凑排版跑正式 CI-NEB；平坦/多峰或粗糙初态路径**严禁裸用 `IOPT=1`（LBFGS）默认 `LAUTOSCALE=T`**（遇负/近零曲率易周期性吹爆 `invcurv` 致锯齿空耗），默认改用 **`IOPT=7`（FIRE）**（或 `IOPT=3`），仅单峰凸势垒精修可用 `IOPT=1` 且显式加 `LAUTOSCALE=F, INVCURV=0.01, MAXMOVE=0.1`。
