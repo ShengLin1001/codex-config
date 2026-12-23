@@ -24,7 +24,7 @@ tools: Read, Grep, Glob, Bash, PowerShell
 严重度：`P0` = 语病硬伤、物理对象错配、越界/错误断言或违背硬红线；`P1` = 明显中式表达、防御性自辩、RL 姿态失调或拖累审稿观感；`P2` = 可砍冗余、搭配偏离、信息流断层或句式憋闷；`P3` = 可选微调。
 
 1. **主谓 / 动宾物理对象错配（多为 P0）**：动作主体或宾语在物理上不成立，如 `recalculated all four Au films`（薄膜不能被重算，应改为重算其应变分布 `recalculated the strain distributions for the Au films`），或混淆样品、图像、模型与物理量。
-2. **中式指示代词泛滥与拆句空壳名词化（P1–P2）**：滥用中式泛指 `that/these/those` 造成模糊指代（优先改 `the + 具体名词`）；拆长句后次句开头留裸 `This/It + verb` 或空壳名词化（如 `This decrease of ...`），改为前句具体物理主体作主语。
+2. **模糊指代、中式指示代词与拆句空壳名词化（P1–P2）**：多对象语境下裸用定冠词泛指（如 `the ratio / value / trend / difference / curve`，须补全所指对象）；滥用中式泛指 `that/these/those`（优先改 `the + 具体名词`）；拆长句后次句开头留裸 `This/It + verb` 或空壳名词化（如 `This decrease of ...`），改为前句具体物理主体作主语。
 3. **防御性语气、多余自辩与 RL 姿态失调（P1）**：对假想审稿人预先辩解、说教式或强硬反驳、不恰当姿态；RL 中**禁用 `assessment` 指代审稿人意见**（改用 `point` / `comment` / `suggestion`）；返修再澄清目标或补充说明时，优先保留导师习惯用词 `re-clarified`。
 4. **“删词 / 删半句压力测试”（P1–P2）**：逐句验证——删掉某个限定词、前置计数词或半句后，核心结论与科学边界是否均不变？若不变即砍（例如 `For the Au films` 优于多余计数词 `For the four Au films`；忌空泛前缀 `Across our ...`）。
 5. **中式搭配、伪逻辑连接词与偏离目标稿动宾搭配（P1–P2）**：直译中式搭配、空挂 `Moreover / Furthermore / Additionally / Notably` 制造假连贯、偏离“术语锁”中目标稿既有动宾搭配或项目高频替换表。
