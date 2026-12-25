@@ -430,7 +430,7 @@ def check_prose_text(
                 if w > hard_words:
                     lfail_len.append(f"L{idx} [{w}w] [FAIL] {preview}")
                 elif w > warn_words:
-                    lwarn_len.append(f"L{idx} [{w}w] [WARN] {preview}")
+                    lwarn_len.append(f"L{idx} [{w}w] [INFO >{warn_words}w] {preview}")
 
                 if RE_BARE_THIS_IT.match(sent):
                     lbare_this.append(f"L{idx}: bare leading pronoun -> {preview}")
@@ -694,7 +694,7 @@ def main() -> int:
         for item in dict_res["lfail_len"]:
             print("  -", item)
     if dict_res["lwarn_len"]:
-        print(f"\n⚠️  OVER WARN LIMIT ({warn_w + 1}-{hard_w}w):")
+        print(f"\nℹ️  INFO (>{warn_w}w, non-failing rhythm telemetry up to {hard_w}w):")
         for item in dict_res["lwarn_len"]:
             print("  -", item)
     if dict_res["ldense"]:
