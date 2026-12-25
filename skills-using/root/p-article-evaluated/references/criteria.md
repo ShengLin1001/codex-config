@@ -21,7 +21,7 @@
 
 ## 模型腔识别（仅作 Preference only）
 
-命中仅记"待作者复核"，不赋 Severity，不进「优先问题」：
+命中仅记"待作者复核"，不作缺陷项，不进「已确认问题」：
 - **精确词形零出现词**：`delve, underscore, showcase, leverage, harness, foster, bolster, catalyze, unearth, illuminate, navigate, scrutinize, transcend, boast, embark, grapple, juxtapose, encompass, emphasize`; `intricate, meticulous, pivotal, nuanced, multifaceted, groundbreaking, innovative, transformative, invaluable, commendable, renowned, exhaustive, actionable`; `additionally, notably, seamlessly, profoundly, strategically, thoughtfully, undoubtedly, accurately`; `realm, tapestry, testament, journey, milestone, ecosystem, prowess, essence, intricacy, utilization`; `shed light on, deep dive, game changer, vital role, knowledge gap`（不同根外扩，`in addition`/`accurate` 等不报）。
 - **灰名单与标点**：缺实指的 `align, complex, surpass, unveil, necessitate, noteworthy, versatile, deeper, advancement`；句中插破折号（`—`、`–`）或句中解释冒号（连字符构词、标题/图注/公式冒号不报）。`critical, crucial, fundamental, remarkable, universal, It is worth noting` 有证据支撑不报。
 

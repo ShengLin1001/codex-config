@@ -24,10 +24,10 @@ description: "Use when diagnosing or reviewing an academic manuscript's argument
    - 查主谓物理错配、因果混杂、替代解释未区分、比较维度跨量级/标量对曲线混比、个例扩普适及引言/结论超范围断言。
    - 按 `criteria.md` 核查动词与限定词，每条实质问题给可验证 `resolution test`。
 4. **5 遍独立语言扫描**（严禁混扫）：
-   ① `Grammar`；② `Idiomaticity`；③ `Clarity`（裸 `This/It`、比较对象、Given→New、嵌套长难句）；④ `Consistency`；⑤ `Preference only`（模型腔或等价写法，标“待作者复核”，不赋 Severity）。
+   ① `Grammar`；② `Idiomaticity`；③ `Clarity`（裸 `This/It`、比较对象、Given→New、嵌套长难句）；④ `Consistency`；⑤ `Preference only`（模型腔或等价写法，仅标“待作者复核”，不作硬错）。
 
-## 问题分级、Fix Route 与交付
+## 问题记录、Fix Route 与交付
 
-- `Critical`（主结论/证据链失效）/ `Major`（削弱论证或可重复性）/ `Minor`（局部瑕疵）。同根因合并建一条列全位置。
+- **去机械标签、紧扣锚点**：诊断条目**不加机械 `Severity` 标签**，同根因合并一条列全位置；每条精炼写出「位置 / 证据锚点 → 问题诊断与 `resolution test` → `Fix route`」。
 - `Fix route` 分流：文本/结构问题 → `p-article-polishing` 具体条款或 `直接改`（不引 `criteria.md`）；科学缺口 → `补实验 / 补计算 / 补分析 / 补引用 / 作者科学决策`。
-- 交付清单（点名维度时省略无关项，无问题写 `未发现`）：1.评价范围与事实摘要 → 2.总体判断 → 3.维度评级（8 维 `Strong/Needs work/Critical/Not assessable`）→ 4.优先问题 → 5.图表/符号/Outline 表 → 6.语言账本 → 7.值得保留与修改顺序。
+- 交付清单（点名维度时省略无关项，无问题写 `未发现`）：1.评价范围与事实摘要 → 2.总体判断 → 3.维度评级（8 维 `Strong/Needs work/Critical/Not assessable`）→ 4.已确认问题（含证据锚点与 `Fix route`）→ 5.图表/符号/Outline 表 → 6.语言账本 → 7.值得保留与修改顺序。

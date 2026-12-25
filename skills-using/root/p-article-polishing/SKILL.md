@@ -27,7 +27,7 @@ description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or transl
 3. **主谓物理对齐与证据强度匹配**
    - 主语须能物理执行动词（重算应变分布而非重算薄膜、比较厚度数值而非薄膜实体）。
    - 动词匹配证据：`show` 直接呈现、`indicate` 受限解释、`suggest` 模型/间接、`confirm` 独立验证、`demonstrate` 多项证据；不用 `prove` 作默认动词，不堆叠 `may possibly`，不把 `not expected to` 升级为 `cannot / rule out`，不把单样本或 0 K 结果外推至全部体系。
-   - 首现即定义缩写、符号、参考态与判据（仅用 1–2 次的术语不建缩写）；禁前向跳引后文才定义的符号。
+   - 首现即定义自定义缩写、符号、参考态与判据（仅用 1–2 次的术语不建缩写；领域通用表征与模拟缩写如 `VASP`、`HRTEM`、`SAED`、`FFT` 在语境明确时**无需赘写全称**）；禁前向跳引后文才定义的符号。
 4. **反冗长句法控制（无机械 ≤35 词硬上限）**
    - 打破多层 `which/whereas/with/thereby` 嵌套从句、绕口双重否定与塞满长句的括号；保持短中句节奏，**严禁**为凑短字数切碎清晰主动句或定位锚点。
    - 拆长句后，次句开头禁留裸 `This / It + verb` 或空壳名词化（`This decrease of ...`），改用前句具体物理主体作主语；句际遵守已知→新信息咬合，段尾留给推进主线的正面结论。
@@ -47,4 +47,5 @@ description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or transl
 
 ## 交付与机检
 
-- 落盘前跑 `python scripts/check_academic_prose.py <file.md> -mode manuscript`（仅检标色加 `-scope colored`），确认 `exit 0` 及 0 结构/禁词/超长(`>48w`)/CRLF 违规；新改文献结论前实读 PDF 核验，不虚构数据。
+- 落盘前跑 `python scripts/check_academic_prose.py <file.md> -mode manuscript`（仅检标色加 `-scope colored`），确认 `exit 0` 及 0 结构/禁词/超长(`>48w`)/CRLF 违规；新改文献结论前实读 PDF 核验。
+- **零虚构红线**：严禁编造或擅自引入输入材料未提及的基准体系、对照材料、参数或数据。

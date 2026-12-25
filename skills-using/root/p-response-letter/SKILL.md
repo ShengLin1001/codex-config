@@ -9,8 +9,8 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 
 ## 1. 文档切分（Response Letter vs Cover Letter）
 
-- **Response Letter**：以 `# Point-by-point Response to the Reviewers` 开篇接 `## Reviewer #1`，用第二人称 `you / your` 与 `Response:`；**不放**日期、稿题、`Dear Editor`、高亮说明或落款，最后一条答完即止。
-- **Cover Letter**：含日期、稿题稿号、`Dear Editor / Dr. <Name>,`、2 段极简正文、落款及按 `Reviewer #X, Comment #Y:` 列出的 `List of Changes`（与 RL 收口句 1:1 对齐）。每条以**具体物理改动为主语**（不写空泛的 `Equation (2) has been revised` 或 `expanded discussions`），配 `has been added / replaced / specified / updated / removed`；与 `Supplementary Material` 并列时大写 `revised Manuscript`。
+- **默认纯净回复 vs 格式化交付**：常规单条/点对点回复直接输出纯学术英文正文，**仅在明确要求**审阅标色或完整 Cover Letter 时才输出 `<span style="color:red">` 高亮与信件头尾（`[Date]`、稿题稿号、`Dear Editor`、`Sincerely`）。
+- **Response Letter / Cover Letter 切分**：完整 RL 以 `# Point-by-point Response to the Reviewers` 接 `## Reviewer #1` 与 `you / your`、`Response:`，答完即止；完整 Cover Letter 含日期、稿题、`Dear Editor`、2 段正文、落款及 `List of Changes`（每条以具体物理改动为主语配 `has been added / replaced / specified / updated / removed`，不用 `Equation (2) has been revised` 或 `expanded discussions`，与 `Supplementary Material` 并列时大写 `revised Manuscript`）。
 
 ## 2. 核心成文硬约束
 
@@ -20,7 +20,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
    - 跨问同源方法复用 `manuscript.md` 或前问简洁短句，**删去**未问及的内部参数（脚本名、截断能差、虚频、裁边滤波细节）。
 2. **读者优先顺序、坦诚归因与温和协商**：
    - **背景前移**：先直答核心结论，再将解释"为何原稿简略"的前作背景放在新证据之前，不删也不埋在段末；对比先闭合主体的"模拟↔实验"再对称引出对照。
-   - **原稿未考察必须坦诚**：初投稿确未检验的因素严禁装作早已考虑，先坦承未专门检验并归功于审稿人（`In the originally submitted manuscript, we did not explicitly examine ... Following your comment, we ...`）。
+   - **原稿未考察简明坦承（不冗长道歉）**：初投稿未检验的因素不装作早已考虑，用一句中性说明直接交代并过渡到新结果（`In the originally submitted manuscript, we did not explicitly examine ... Following your comment, we ...`），**不做冗长致歉或自我贬损**；确认删改套话或不当表述时**直接陈述替换后的实质物理内容，不在回复正文中原样复述被删套话**。
    - **认账 / 揽责 / 协商**：真缺陷正式认账并给替代方案（禁 `You are right`、`abandoned`、`methodological error`）；误读先归因己方未标清再澄清（禁说教或全大写 `NOT`）；不采纳建议沿「认可概念 → 本体系物理证据 → 可比性先例」温和协商，禁 `We respectfully disagree`；**不用 `assessment` 指代审稿意见**（用 `point / comment / suggestion`）。
 3. **零证据丢失与物理对齐**：
    - 保留全部分组数值、范围、误差与边界；确保主谓/动宾物理对齐（不写重算薄膜、条件施加、曲线比标量）及面板编号与实际图序严格一致。
@@ -30,7 +30,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 5. **清晰句法、图件与收尾定位句（无机械 ≤35 词上限）**：
    - 避免多层嵌套从句、双重否定与长括号；拆句后次句用**具体物理主体**（禁裸 `This/It + verb`）；**严禁为压字数切碎清晰主动句或收口定位句**。
    - 数据走势图放句首（`As shown in Fig. R1(a–d), ...`），纯定位补充图放句末（`... are provided in Fig. R2.`）；图优于表，图面遵守 `p-plot-figure`；中长回复可精选 1 句核心论断加 `<u>...</u>`。
-   - **收尾定位句**：改稿回复结尾**另起一段**，按语气选 **`To address your concern, ...`**（质疑/指错）或 **`To comply with your suggestion(s), ...`**（建议/补充），红字加下划线精确锚定 diff 章节/图/页行（未排版不编页码），不与前段复读修改清单，文末不贴大段蓝字改稿原文。
+   - **收尾定位句**：改稿回复结尾**另起一段**，按语气选 **`To address your concern, ...`**（质疑/指错）或 **`To comply with your suggestion(s), ...`**（建议/补充），精确锚定 diff 章节/图/页行（仅格式化审阅稿才加红字下划线 HTML 标签；未排版不编页码），不与前段复读修改清单，文末不贴大段改稿原文。
 6. **去模型腔、标点与多方案对比**：
    - 遵守 `p-article-polishing/references/language.md` 模型腔禁词与标点纪律（少分号，禁破折号/句中冒号）；存在策略或语气取舍时提供 **2–3 个立意明显不同的选项**（标明侧重与代价）。
 
