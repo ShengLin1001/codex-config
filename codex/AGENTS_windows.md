@@ -24,6 +24,8 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 
 Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\software\<category>\<AppName>\`（现有分类：`ai`、`dev`、`net`、`office`、`sci`、`util`），不直接散放在 `D:\software\` 根目录，也不装 C 盘或 `~/mysoft`。本机可用 winget；GitHub 发布的软件优先用 `gh release download` 下载并核对 sha256。
 
+经 `ssh macmini` 给 Mac mini 装软件时遵循 `codex/AGENTS_mac.md`：桌面 App 优先 `brew install --cask` 装到 `/Applications/`（先查 `brew info --cask`，勿绕过 Homebrew 手下 `.dmg`），CLI 走 Homebrew 或 `~/.local/bin`；遇需 `sudo` 的 `.pkg`、Mac App Store 版或本机 GUI/钥匙串/TCC 授权时，不要在非交互 SSH 里硬试或换路，直接交回 Mac 本机处理。
+
 ## Windows 桌面操作
 
 按顺序选，前一级够用就停：命令行或 API（PowerShell、IMAP 等）→ 网页在桌面 App（Antigravity App / Codex App）内优先用内置浏览器，仅内置浏览器做不到或无内置浏览器（CLI / 远程）时再走 `p-edge-browser` → 桌面应用走 `windows-mcp`（`mcp__windows-mcp__*`，按 UI Automation 元素名称和坐标操作）→ 截图找坐标只作兜底。
