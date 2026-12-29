@@ -59,7 +59,7 @@ def warn(msg: str) -> None:
 
 
 def load_external_helpers() -> tuple:
-    """Import sync_usage and scan_recent_sessions helpers lazily without modifying sys.path globally twice."""
+    """Import sync_usage, scan_recent_sessions, and codex_rollout_adapter helpers lazily."""
     for path_dir in (PATH_QUOTA_HUB / "collector", PATH_SIDECAR_DIR):
         s_dir = str(path_dir)
         if path_dir.is_dir() and s_dir not in sys.path:
@@ -67,7 +67,12 @@ def load_external_helpers() -> tuple:
     import scan_recent_sessions as srs  # type: ignore
     import sync_usage  # type: ignore
 
-    return sync_usage, srs
+    try:
+        import codex_rollout_adapter as cra  # type: ignore
+    except ImportError:
+        cra = None
+
+    return sync_usage, srs, cra
 
 
 def parse_sidecar_events(path_events_dir: Path) -> list[dict]:
@@ -508,13 +513,24 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
     ### to here
 
     ### prepare
-    sync_usage, srs = load_external_helpers()
+    sync_usage, srs, cra = load_external_helpers()
     dict_pricing = json.loads(path_pricing.read_text(encoding="utf-8"))
     lrun = load_sidecar_runs(path_events, path_log)
     target_cid, dict_run = resolve_target_run(lrun, conv_id, date_cst)
     dict_main = summarize_transcript(path_brain, target_cid, dict_pricing, sync_usage.extract_sanitized_step)
     trigger_ts = dict_run["trigger_ts"] if dict_run else 0.0
     lsub_meta, lwin = get_subagents_and_window(path_db, target_cid, trigger_ts)
+    dict_codex_win = (
+        cra.get_codex_window_and_health(
+            cra.get_codex_root(),
+            trigger_ts,
+            PATH_SIDECAR_DATA / "data" / "state.json",
+            PATH_SIDECAR_DATA,
+            path_sidecar,
+        )
+        if cra is not None
+        else None
+    )
     lsub_sum = [
         {**meta, **summarize_transcript(path_brain, meta["id"], dict_pricing, sync_usage.extract_sanitized_step)}
         for meta in lsub_meta
@@ -616,10 +632,31 @@ def run_audit(conv_id: str | None, date_cst: str | None, show_review: bool) -> i
         print(f"  ✅ 本轮写入的 deja 笔记实盘字数均 <= {DEJA_HARD_CAP} 字")
     print(f"  {'✅' if dict_sc['valid'] and not dict_sc['bom'] else '❌'} sidecar.json: valid={dict_sc['valid']}, bom={dict_sc['bom']}, grants={dict_sc['grants']}")
 
-    print(f"\n--- 5. 触发窗口周边会话（前24h ~ 后15m，共 {len(lwin)} 条，供漏扫与竞态核对） ---")
+    print(f"\n--- 5. 触发窗口周边会话（前24h ~ 后15m，供漏扫与竞态核对） ---")
+    print(f"  [5.1 agy 窗口会话（共 {len(lwin)} 条）]")
     for dict_w in lwin:
         tag = f"sub({dict_w['agent_name']})->{dict_w['parent_id'][:8]}" if dict_w["parent_id"] else "root"
         print(f"  {dict_w['id'][:8]} | {tag:22s} | st={dict_w['steps']:3d} | {dict_w['mtime']} | {dict_w['title'][:42]}")
+    if dict_codex_win is not None:
+        print(
+            f"\n  [5.2 Codex 窗口会话与健康核对（root={dict_codex_win['n_root']}, sub={dict_codex_win['n_sub']}, "
+            f"zst={dict_codex_win['n_zst']}, 入批={dict_codex_win['n_in_batch']}, 延后={dict_codex_win['n_deferred']}, "
+            f"bad_lines={dict_codex_win['n_bad_lines']}, zstd={dict_codex_win['zstd_backend']}, "
+            f"sessions_grant={dict_codex_win['has_sessions_grant']}）]"
+        )
+        for dict_c in dict_codex_win["lentry"]:
+            tag_c = f"sub({dict_c['agent_name'][:14]})->{dict_c['parent_id'][:8]}" if dict_c["is_subagent"] else "root"
+            fmt_c = "zst" if dict_c["is_compressed"] else "jsonl"
+            ts_c = datetime.fromtimestamp(dict_c["last_ts"], TZ_CST).strftime("%Y-%m-%d %H:%M CST")
+            print(
+                f"  {dict_c['id'][:8]} | {tag_c:26s} | {fmt_c:5s} | st={dict_c['steps']:3d} | {ts_c} | "
+                f"{dict_c['status']:10s} | {Path(dict_c['ws']).name if dict_c['ws'] != '(无工作区)' else dict_c['ws']} | {dict_c['title'][:32]}"
+            )
+        if not dict_codex_win["lwarn"]:
+            print("  ✅ Codex 窗口核对无告警")
+        else:
+            for s_w in dict_codex_win["lwarn"]:
+                print(f"  ⚠️  {s_w}")
     ### to here
     return 0
 
@@ -771,6 +808,82 @@ def run_self_test() -> int:
             win_end_ts=atl.parse_iso_ts("2026-12-09T07:55:06Z"),
         )
         assert len(dict_art["notes"]["lsession_over"]) == 1 and dict_art["notes"]["lsession_over"][0][1] == 275, dict_art["notes"]
+
+        # Verify Section 5.2 Codex window & health audit (frozen st_mtime, .jsonl.zst, fork double session_meta, missing grant).
+        if PATH_SIDECAR_DIR.is_dir() and str(PATH_SIDECAR_DIR) not in sys.path:
+            sys.path.insert(0, str(PATH_SIDECAR_DIR))
+        try:
+            import codex_rollout_adapter as cra  # type: ignore
+        except ImportError:
+            cra = None
+        if cra is not None:
+            path_cdx_tmp = path_tmp / "codex_audit_sim"
+            path_cday = path_cdx_tmp / "sessions" / "2026" / "12" / "27"
+            path_cday.mkdir(parents=True, exist_ok=True)
+            cid_ok = "01a21111-0000-7000-8000-000000000001"
+            cid_sub = "01a21111-0000-7000-8000-000000000002"
+            path_f_ok = path_cday / f"rollout-2026-12-27T01-00-00-{cid_ok}.jsonl"
+            path_f_ok.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"timestamp": "2026-12-27T01:00:00Z", "type": "session_meta", "payload": {"id": cid_ok, "cwd": r"F:\demo", "source": "vscode"}}),
+                        json.dumps({"timestamp": "2026-12-27T01:00:01Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "UserMessage", "content": [{"type": "text", "text": "a\u2028b"}]}}}),
+                        json.dumps({"timestamp": "2026-12-27T01:00:02Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "CommandExecution", "command": ["echo", "1"]}}}),
+                        json.dumps({"timestamp": "2026-12-27T01:00:03Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "CommandExecution", "command": ["echo", "2"]}}}),
+                        json.dumps({"timestamp": "2026-12-27T01:00:04Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "CommandExecution", "command": ["echo", "3"]}}}),
+                        json.dumps({"timestamp": "2026-12-27T01:00:05Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "CommandExecution", "command": ["echo", "4"]}}}),
+                        json.dumps({"timestamp": "2026-12-27T18:00:00Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "AgentMessage", "phase": "final_answer", "content": [{"type": "Text", "text": "done"}]}}}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            t_frz = atl.parse_iso_ts("2026-12-27T01:00:00Z")
+            import os
+            os.utime(path_f_ok, (t_frz, t_frz))
+            path_f_sub = path_cday / f"rollout-2026-12-27T18-01-00-{cid_sub}.jsonl"
+            path_f_sub.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"timestamp": "2026-12-27T18:01:00Z", "type": "session_meta", "payload": {"id": cid_sub, "session_id": cid_ok, "cwd": r"F:\demo", "source": {"subagent": {"thread_spawn": {"parent_thread_id": cid_ok, "agent_nickname": "Euclid"}}}}}),
+                        json.dumps({"timestamp": "2026-12-27T01:00:00Z", "type": "session_meta", "payload": {"id": cid_ok, "cwd": r"F:\demo", "source": "vscode"}}),
+                        json.dumps({"timestamp": "2026-12-27T18:02:00Z", "type": "event_msg", "payload": {"type": "item_completed", "thread_id": cid_sub, "item": {"type": "AgentMessage", "phase": "final_answer", "content": [{"type": "Text", "text": "sub ok"}]}}}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            t_sub = atl.parse_iso_ts("2026-12-27T18:02:00Z")
+            os.utime(path_f_sub, (t_sub, t_sub))
+            zstd_ok, _ = cra.check_zstd_available()
+            n_expect_root = 1
+            if zstd_ok and cra._zstd_mod is not None and hasattr(cra._zstd_mod, "compress"):
+                cid_z = "01a21111-0000-7000-8000-000000000003"
+                lz_lines = [
+                    json.dumps({"timestamp": "2026-12-27T12:00:00Z", "type": "session_meta", "payload": {"id": cid_z, "cwd": r"F:\demo", "source": "vscode"}}),
+                    json.dumps({"timestamp": "2026-12-27T12:00:01Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "UserMessage", "content": [{"type": "text", "text": "zst test"}]}}}),
+                    json.dumps({"timestamp": "2026-12-27T12:00:02Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "AgentMessage", "phase": "final_answer", "content": [{"type": "Text", "text": "ok"}]}}}),
+                ]
+                (path_cday / f"rollout-2026-12-27T12-00-00-{cid_z}.jsonl.zst").write_bytes(
+                    cra._zstd_mod.compress(("\n".join(lz_lines) + "\n").encode("utf-8"))
+                )
+                n_expect_root = 2
+            path_sc_sim = path_tmp / "sidecar_sim.json"
+            path_sc_sim.write_text(json.dumps({"agent_permissions": {"access_grants": []}}), encoding="utf-8")
+            path_st_sim = path_tmp / "state_sim.json"
+            path_st_sim.write_text(json.dumps({"processed": {}, "deferred_ids": {}}), encoding="utf-8")
+            dict_cw = cra.get_codex_window_and_health(
+                path_cdx_tmp,
+                atl.parse_iso_ts("2026-12-28T00:00:00Z"),
+                path_st_sim,
+                path_tmp / "sd_data_sim",
+                path_sc_sim,
+            )
+            assert dict_cw["n_root"] == n_expect_root and dict_cw["n_sub"] == 1 and dict_cw["n_bad_lines"] == 0, dict_cw
+            if n_expect_root == 2:
+                assert dict_cw["n_zst"] == 1, dict_cw
+            assert any("未入批" in w for w in dict_cw["lwarn"]) and any("sidecar.json" in w for w in dict_cw["lwarn"]), dict_cw["lwarn"]
+            assert any(e["status"] == "⚠️疑似漏扫" for e in dict_cw["lentry"]), dict_cw["lentry"]
 
     print("✅ audit_hygiene_run 自检全部通过")
     return 0
