@@ -11,6 +11,7 @@ description: "ALWAYS invoke BEFORE substantively writing or restructuring an age
 - 一个含义只写一次；能从代码、配置、命令或 `--help` 直接查到的信息（如硬件参数、软件小版本号）不重复缓存。
 - 区分始终进入上下文的路由文字与按需读取的正文，前者尤其要短。
 - 使用正向、明确、可验证的要求；绝对规则只用于真实风险或固定约定。
+- **防穿透与防稀释架构红线**：① 若体系含依赖无规则污染盲读的 subagent（如盲审评测），严禁将细节词表或风格偏好设 `trigger: always_on`（须降级为 `model_decision`）；② 超 30 KB 巨型 Skill 存在显著注意力稀释，机械格式与词表检查须下沉确定性校验脚本而非在正文堆砌散文。
 
 ## 编写流程
 

@@ -997,6 +997,21 @@ def style_omml_element(
         wrpr = _make_omml_wrpr(color_hex=color_hex, size_half_pt=size_half_pt, bold=False, underline=underline)
         mr.insert(1 if mrpr is not None else 0, wrpr)
 
+    # 2b. Fix Pandoc matrix <m:mcPr> (CT_MCPr) XSD order: <m:count> must precede <m:mcJc>
+    tag_mc_count = f"{{{MATH_NS}}}count"
+    tag_mc_jc = f"{{{MATH_NS}}}mcJc"
+    for mcpr in om.findall(f".//{{{MATH_NS}}}mcPr"):
+        lchildren = list(mcpr)
+        lcounts = [el for el in lchildren if el.tag == tag_mc_count]
+        ljcs = [el for el in lchildren if el.tag == tag_mc_jc]
+        lothers = [el for el in lchildren if el.tag not in (tag_mc_count, tag_mc_jc)]
+        lordered = lcounts + ljcs + lothers
+        if lordered != lchildren:
+            for el in lchildren:
+                mcpr.remove(el)
+            for el in lordered:
+                mcpr.append(el)
+
     # 3. Attach <m:ctrlPr> to math construct properties so fraction bars, overbars, and radicals inherit color/size
     for pr_tag in ("accPr", "fPr", "sSubPr", "sSupPr", "sSubSupPr", "radPr", "dPr", "barPr"):
         for pr_el in om.findall(f".//{{{MATH_NS}}}{pr_tag}"):

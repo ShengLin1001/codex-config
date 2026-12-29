@@ -22,7 +22,7 @@ zcm6 上的软件装到 `~/mysoft/tools/<name>/<version>/`，再在 `~/.bash_sof
 
 ## 软件安装
 
-Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\software\<category>\<AppName>\`（现有分类：`ai`、`dev`、`net`、`office`、`sci`、`util`），不直接散放在 `D:\software\` 根目录，也不装 C 盘或 `~/mysoft`。本机可用 winget；GitHub 发布的软件优先用 `gh release download` 下载并核对 sha256。
+Windows 软件（安装包、便携 exe）按主题装到二级目录 `D:\software\<category>\<AppName>\`（现有分类：`ai`、`dev`、`net`、`office`、`sci`、`util`），不直接散放在 `D:\software\` 根目录，也不装 C 盘或 `~/mysoft`。本机可用 winget；GitHub 发布的软件优先用 `gh release download` 下载并核对 sha256。便携 GUI 软件落盘 `D:\software\<category>\<AppName>\` 后，默认在 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\` 顺手建 `.lnk` 快捷方式（使 Flow Launcher `Alt+Space` 直接可搜，必要时提示 `reload`）。
 
 经 `ssh macmini` 给 Mac mini 装软件时遵循 `codex/AGENTS_mac.md`：桌面 App 优先 `brew install --cask` 装到 `/Applications/`（先查 `brew info --cask`，勿绕过 Homebrew 手下 `.dmg`），CLI 走 Homebrew 或 `~/.local/bin`；遇需 `sudo` 的 `.pkg`、Mac App Store 版或本机 GUI/钥匙串/TCC 授权时，不要在非交互 SSH 里硬试或换路，直接交回 Mac 本机处理。
 

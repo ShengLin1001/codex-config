@@ -16,8 +16,10 @@ Checks enforced:
    12. For Response Letters (H1 starts with 'Reviewer'), every non-first H2 under an H1 has <w:pageBreakBefore/> (unless -no_h2_pagebreak_check).
    13. Every <w:hyperlink> resolves cleanly to an external http(s) relationship target, and all http(s) hyperlink runs (both <w:hyperlink> and Word HYPERLINK fields) enforce #0070C0 blue color + single underline.
    14. A4 portrait page dimensions, standard 2.54/3.175 cm margins, and PAGE footer present.
-   15. Optional (-omml_backup): compare 4-dimension character formatting (bold/italic/underline/color) against OMML backup to catch VisualTeX Heading 3 bold stripping, and optionally restore <w:b/> in strict XSD order before <w:bCs/> via -fix_visualtex_bold.
-   16. Optional: export PDF via Microsoft Word COM (Windows) and render 150 dpi page PNGs for visual inspection.
+   15. Zero ghost HYPERLINK fields (empty visible text), zero accept-all double spaces, zero <w:highlight> inside <w:del>, zero <w:rPrChange> formatting-only revision balloons, and zero red/highlighted whitespace-only paragraphs.
+   16. Optional (-md): reconcile accepted-all DOCX prose paragraphs against authoritative Markdown plain text (skipping OLE/OMML formula slots) to catch stale hardcoded edits reverting recent .md changes.
+   17. Optional (-omml_backup): compare 4-dimension character formatting (bold/italic/underline/color) against OMML backup to catch VisualTeX Heading 3 bold stripping, and optionally restore <w:b/> in strict XSD order before <w:bCs/> via -fix_visualtex_bold.
+   18. Optional: export PDF via Microsoft Word COM (Windows) and render 150 dpi page PNGs for visual inspection.
 """
 
 from __future__ import annotations
@@ -230,8 +232,8 @@ def check_hyperlink_styles(
     root: ET.Element,
     styles_root: ET.Element,
     dict_rels: dict[str, str],
-) -> tuple[int, list[str]]:
-    """Verify #0070C0 blue + single underline on all http(s) <w:hyperlink> and Word HYPERLINK field runs."""
+) -> tuple[int, list[str], list[str]]:
+    """Verify #0070C0 blue + single underline on all http(s) <w:hyperlink> & HYPERLINK fields, and catch ghost empty fields."""
     dict_rstyle_basedon: dict[str, str] = {}
     dict_rstyle_raw: dict[str, tuple[str | None, str | None]] = {}
     for st in styles_root.findall("w:style", NS):
@@ -302,10 +304,14 @@ def check_hyperlink_styles(
     # 2. Word complex HYPERLINK fields (fldChar begin / instrText / separate / result runs / end)
     #    and simple <w:fldSimple w:instr="HYPERLINK ..."> fields created during Word review edits
     n_field_hl = 0
+    lghost_hl: list[str] = []
     for fld_simple in root.findall(".//w:fldSimple", NS):
         instr = fld_simple.attrib.get(_wtag("instr"), "")
         if RE_HYPERLINK_INSTR.search(instr):
             n_field_hl += 1
+            vis_txt = "".join(t.text or "" for t in fld_simple.findall(".//w:t", NS))
+            if not vis_txt.strip():
+                lghost_hl.append(f"fldSimple({instr.strip()[:48]})")
             for r_el in fld_simple.findall(".//w:r", NS):
                 _inspect_link_run(r_el)
 
@@ -318,7 +324,7 @@ def check_hyperlink_styles(
                     has_fld_ctrl = True
                     ftype = child.attrib.get(_wtag("fldCharType"), "")
                     if ftype == "begin":
-                        lstack.append({"instr": "", "in_result": False, "counted": False})
+                        lstack.append({"instr": "", "in_result": False, "counted": False, "vis_len": 0})
                     elif ftype == "separate" and lstack:
                         lstack[-1]["in_result"] = True
                         if not lstack[-1]["counted"] and RE_HYPERLINK_INSTR.search(str(lstack[-1]["instr"])):
@@ -326,18 +332,123 @@ def check_hyperlink_styles(
                             n_field_hl += 1
                     elif ftype == "end" and lstack:
                         frame = lstack.pop()
-                        if not frame["counted"] and RE_HYPERLINK_INSTR.search(str(frame["instr"])):
-                            n_field_hl += 1
+                        is_hl_f = RE_HYPERLINK_INSTR.search(str(frame["instr"]))
+                        if is_hl_f:
+                            if not frame["counted"]:
+                                n_field_hl += 1
+                            if int(frame["vis_len"]) == 0:
+                                lghost_hl.append(str(frame["instr"]).strip()[:48])
                 elif child.tag == _wtag("instrText") and lstack and not lstack[-1]["in_result"]:
                     has_fld_ctrl = True
                     lstack[-1]["instr"] = str(lstack[-1]["instr"]) + (child.text or "")
-            if not has_fld_ctrl and any(
-                bool(frame["in_result"]) and RE_HYPERLINK_INSTR.search(str(frame["instr"]))
-                for frame in lstack
-            ):
-                _inspect_link_run(r_el)
+            if not has_fld_ctrl:
+                r_vis = "".join(t.text or "" for t in r_el.findall("w:t", NS)).strip()
+                for frame in lstack:
+                    if bool(frame["in_result"]) and RE_HYPERLINK_INSTR.search(str(frame["instr"])):
+                        frame["vis_len"] = int(frame["vis_len"]) + len(r_vis)
+                        _inspect_link_run(r_el)
 
-    return n_field_hl, lbad_style
+    return n_field_hl, lbad_style, lghost_hl
+
+
+def _extract_accepted_para_text(p_el: ET.Element, skip_math_ole: bool = False) -> str:
+    """Reconstruct paragraph visible text simulating Word 'Accept All Changes' (skip <w:del>, keep <w:ins>)."""
+    lparts: list[str] = []
+
+    def _walk(node: ET.Element, in_fld_instr: list[bool]) -> None:
+        tag = node.tag
+        if tag in (_wtag("del"), _wtag("delText"), _wtag("rPr"), _wtag("pPr"), _wtag("commentRangeStart"), _wtag("commentRangeEnd"), _wtag("commentReference")):
+            return
+        if skip_math_ole and tag in (f"{{{NS['m']}}}oMath", f"{{{NS['m']}}}oMathPara"):
+            return
+        if tag == _wtag("r"):
+            if skip_math_ole and node.find("w:object", NS) is not None:
+                return
+            for ch in list(node):
+                if ch.tag == _wtag("fldChar"):
+                    ft = ch.attrib.get(_wtag("fldCharType"), "")
+                    if ft == "begin":
+                        in_fld_instr.append(True)
+                    elif ft == "separate" and in_fld_instr:
+                        in_fld_instr[-1] = False
+                    elif ft == "end" and in_fld_instr:
+                        in_fld_instr.pop()
+                elif ch.tag == _wtag("t") and not any(in_fld_instr):
+                    if ch.text:
+                        lparts.append(ch.text)
+                elif ch.tag == _wtag("tab") and not any(in_fld_instr):
+                    lparts.append(" ")
+            return
+        for ch in list(node):
+            _walk(ch, in_fld_instr)
+
+    _walk(p_el, [])
+    return "".join(lparts)
+
+
+def _normalize_reconcile_text(raw: str) -> str:
+    """Strip Markdown/HTML/LaTeX math & collapse whitespace/punctuation to compare prose identity cleanly."""
+    s = raw
+    s = re.sub(r"\$\$.*?\$\$", " ", s, flags=re.S)
+    s = re.sub(r"\$[^$\n]+\$", " ", s)
+    s = re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", s)
+    s = re.sub(r"<a\s+[^>]*>(.*?)</a>", r"\1", s, flags=re.S | re.I)
+    s = re.sub(r"</?(?:span|u|i|b|em|strong|sup|sub|br)[^>]*>", " ", s, flags=re.I)
+    s = re.sub(r"^#{1,6}\s+", "", s)
+    s = s.replace("**", "").replace("*", "").replace("`", "")
+    s = re.sub(r"[^A-Za-z0-9]+", " ", s).strip().lower()
+    return re.sub(r"\s+", " ", s)
+
+
+def check_md_reconciliation(path_docx: Path, path_md: Path) -> tuple[bool, list[str]]:
+    """Verify every substantial prose paragraph in DOCX (accept-all, skipping OLE/OMML) appears in authoritative .md."""
+    if not path_md.is_file():
+        fail(f"Authoritative Markdown not found: {path_md}")
+    md_raw = path_md.read_text(encoding="utf-8")
+    md_norm = _normalize_reconcile_text(md_raw)
+    lmd_paras = [
+        _normalize_reconcile_text(blk)
+        for blk in re.split(r"\r?\n\s*\r?\n", md_raw)
+        if blk.strip() and not blk.strip().startswith(("![", "|", "---"))
+    ]
+    md_joined_words = " " + md_norm + " "
+
+    with zipfile.ZipFile(path_docx, "r") as zf:
+        root = ET.fromstring(zf.read("word/document.xml"))
+
+    lmismatch: list[str] = []
+    n_checked = 0
+    for idx_p, p_el in enumerate(root.findall(".//w:body/w:p", NS), 1):
+        txt = _extract_accepted_para_text(p_el, skip_math_ole=True).strip()
+        norm = _normalize_reconcile_text(txt)
+        lwords = norm.split()
+        # Only audit substantial prose paragraphs (>= 12 ASCII words) to skip short headers/labels
+        if len(lwords) < 12:
+            continue
+        n_checked += 1
+        # Check if normalized contiguous word windows (first 8 words & last 8 words, or full paragraph) match .md
+        if norm in md_joined_words:
+            continue
+        # Tolerate inline math slot removals by checking 6-word anchors from start, middle, and end
+        head_anchor = " " + " ".join(lwords[:6]) + " "
+        tail_anchor = " " + " ".join(lwords[-6:]) + " "
+        mid = len(lwords) // 2
+        mid_anchor = " " + " ".join(lwords[max(0, mid - 3) : mid + 3]) + " "
+        if not (head_anchor in md_joined_words and mid_anchor in md_joined_words and tail_anchor in md_joined_words):
+            # Also check if any single md paragraph shares >= 85% token containment
+            set_p = set(lwords)
+            best_cov = max(
+                (len(set_p & set(mp.split())) / max(1, len(set_p)) for mp in lmd_paras if mp),
+                default=0.0,
+            )
+            if best_cov < 0.85:
+                lmismatch.append(f"P{idx_p} (cov={best_cov:.0%}): {txt[:90]}")
+
+    print("================ 🔍 AUTHORITATIVE MD RECONCILIATION")
+    print(f"  {'✅' if not lmismatch else '❌'} Checked {n_checked} substantial DOCX prose para(s) vs {path_md.name}: mismatches={len(lmismatch)}")
+    for item in lmismatch[:10]:
+        print("    -", item)
+    return len(lmismatch) == 0, lmismatch
 
 
 def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bool, dict[str, int]]:
@@ -534,7 +645,37 @@ def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bo
         target = dict_rels.get(rid, "")
         if not (target.startswith("http://") or target.startswith("https://")):
             n_bad_hl += 1
-    n_field_hl, lbad_hl_style = check_hyperlink_styles(root, styles_root, dict_rels)
+    n_field_hl, lbad_hl_style, lghost_hl = check_hyperlink_styles(root, styles_root, dict_rels)
+
+    # 5 additional review-hygiene hard checks (P11):
+    # (1) ghost_hyperlink_fields (from lghost_hl above)
+    # (2) accept_all_double_spaces: consecutive spaces after accepting all Track Changes
+    # (3) del_highlight: <w:highlight> left inside <w:del> runs
+    # (4) rpr_change: <w:rPrChange> formatting-only revision balloons
+    # (5) red_whitespace_paras: whitespace-only paragraphs carrying red color (#D93025 / #FF0000)
+    laccept_double_sp: list[str] = []
+    n_del_highlight = 0
+    n_rpr_change = len(root.findall(".//w:rPrChange", NS))
+    lred_ws_paras: list[str] = []
+
+    for del_el in root.findall(".//w:del", NS):
+        for hl_el in del_el.findall(".//w:highlight", NS):
+            if hl_el.attrib.get(_wtag("val"), "none").lower() != "none":
+                n_del_highlight += 1
+
+    for idx_p, p_el in enumerate(root.findall(".//w:body/w:p", NS), 1):
+        acc_txt = _extract_accepted_para_text(p_el, skip_math_ole=False)
+        if re.search(r"[^\s]  +[^\s]", acc_txt):
+            laccept_double_sp.append(f"P{idx_p}: {acc_txt.strip()[:60]}")
+
+        # Check whitespace-only paragraphs that still carry red color on pPr/rPr or runs
+        has_non_ws = bool(acc_txt.strip()) or (p_el.find(".//wp:inline", NS) is not None) or (p_el.find(".//w:object", NS) is not None) or (p_el.find(".//m:oMath", NS) is not None)
+        if not has_non_ws:
+            for c_el in p_el.findall(".//w:color", NS):
+                cval = c_el.attrib.get(_wtag("val"), "").upper()
+                if cval in ("D93025", "FF0000"):
+                    lred_ws_paras.append(f"P{idx_p} (#{cval})")
+                    break
 
     n_soft_br_justify = 0
     for p in root.findall(".//w:p", NS):
@@ -574,6 +715,11 @@ def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bo
         "field_hyperlinks": n_field_hl,
         "bad_hyperlinks": n_bad_hl,
         "bad_hyperlink_styles": len(lbad_hl_style),
+        "ghost_hyperlink_fields": len(lghost_hl),
+        "accept_all_double_spaces": len(laccept_double_sp),
+        "del_highlight": n_del_highlight,
+        "rpr_change": n_rpr_change,
+        "red_whitespace_paras": len(lred_ws_paras),
         "unicode_subsup": len(luni_hits),
         "latex_remnants": len(llatex_hits),
         "images": n_img,
@@ -610,6 +756,11 @@ def check_docx_xml(path_docx: Path, check_h2_pagebreak: bool = True) -> tuple[bo
             f"bad={len(lbad_hl_style)} (xml={len(lhl)}, field={n_field_hl})"
             + (f" {lbad_hl_style[:3]}" if lbad_hl_style else ""),
         ),
+        ("Zero ghost empty HYPERLINK fields", len(lghost_hl) == 0, str(lghost_hl[:3])),
+        ("Zero accept-all double spaces", len(laccept_double_sp) == 0, str(laccept_double_sp[:3])),
+        ("Zero <w:highlight> inside <w:del>", n_del_highlight == 0, str(n_del_highlight)),
+        ("Zero <w:rPrChange> format balloons", n_rpr_change == 0, str(n_rpr_change)),
+        ("Zero red whitespace-only paras", len(lred_ws_paras) == 0, str(lred_ws_paras[:5])),
         ("A4 portrait page setup", pg_ok, str(pg_ok)),
         ("Footer PAGE field present", has_page_field, str(has_page_field)),
     ]
@@ -795,6 +946,59 @@ def run_self_test() -> int:
         _, st_hl_bad = check_docx_xml(path_hl_bad, check_h2_pagebreak=False)
         assert st_hl_bad["bad_hyperlink_styles"] == 2, st_hl_bad
 
+        # Verify 5 new review-hygiene checks + -md reconciliation
+        path_hyg = path_tmp / "hygiene_bad.docx"
+        doc_hyg = Document()
+        p_g = doc_hyg.add_paragraph("Double  space prose here.")
+        _append_field_hl(p_g, "https://doi.org/10.1016/j.actamat.2026.122000", "   ", "0070C0", "single")
+        # Inject <w:del> with yellow highlight and <w:rPrChange>
+        del_el = OxmlElement("w:del")
+        r_del = OxmlElement("w:r")
+        rpr_del = OxmlElement("w:rPr")
+        hl_del = OxmlElement("w:highlight")
+        hl_del.set(qn("w:val"), "yellow")
+        rpr_del.append(hl_del)
+        rpr_del.append(OxmlElement("w:rPrChange"))
+        r_del.append(rpr_del)
+        dt = OxmlElement("w:delText")
+        dt.text = "old"
+        r_del.append(dt)
+        del_el.append(r_del)
+        p_g._p.append(del_el)
+        p_rws = doc_hyg.add_paragraph()
+        r_rws = p_rws.add_run("   ")
+        rpr_rws = r_rws._r.get_or_add_rPr()
+        c_rws = OxmlElement("w:color")
+        c_rws.set(qn("w:val"), "D93025")
+        rpr_rws.append(c_rws)
+        doc_hyg.save(str(path_hyg))
+        _, st_hyg = check_docx_xml(path_hyg, check_h2_pagebreak=False)
+        assert st_hyg["ghost_hyperlink_fields"] == 1, st_hyg
+        assert st_hyg["accept_all_double_spaces"] == 1, st_hyg
+        assert st_hyg["del_highlight"] == 1, st_hyg
+        assert st_hyg["rpr_change"] == 1, st_hyg
+        assert st_hyg["red_whitespace_paras"] == 1, st_hyg
+
+        # Verify -md authoritative reconciliation catches stale reverted paragraph
+        path_md_ref = path_tmp / "auth.md"
+        path_md_ref.write_text(
+            "In the revised manuscript we updated the uniaxial tensile barrier for copper films from thirty six to twenty four.\n",
+            encoding="utf-8",
+        )
+        path_md_docx_ok = path_tmp / "auth_ok.docx"
+        d_ok = Document()
+        d_ok.add_paragraph("In the revised manuscript we updated the uniaxial tensile barrier for copper films from thirty six to twenty four.")
+        d_ok.save(str(path_md_docx_ok))
+        ok_rec, _ = check_md_reconciliation(path_md_docx_ok, path_md_ref)
+        assert ok_rec
+
+        path_md_docx_bad = path_tmp / "auth_bad.docx"
+        d_bad = Document()
+        d_bad.add_paragraph("In the old hardcoded draft we kept completely different wording that never appeared in the source file.")
+        d_bad.save(str(path_md_docx_bad))
+        ok_rec_bad, lm_bad = check_md_reconciliation(path_md_docx_bad, path_md_ref)
+        assert (not ok_rec_bad) and len(lm_bad) == 1, lm_bad
+
     print("✅ All check_word_rl.py built-in self-test assertions passed.")
     return 0
 
@@ -802,6 +1006,7 @@ def run_self_test() -> int:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Verify OOXML formatting of a Word Response Letter or Manuscript.")
     parser.add_argument("-input", default="", help="Path to .docx file to verify.")
+    parser.add_argument("-md", default="", help="Optional authoritative Markdown file to reconcile accepted DOCX prose against.")
     parser.add_argument("-omml_backup", default="", help="Optional OMML backup .docx to diff 4D formatting against.")
     parser.add_argument("-fix_visualtex_bold", action="store_true", help="Restore stripped <w:b/> on Heading 3 runs in XSD order using -omml_backup.")
     parser.add_argument("-no_h2_pagebreak_check", action="store_true", help="Skip checking pageBreakBefore on non-first RL Heading 2 items.")
@@ -828,9 +1033,12 @@ def main() -> None:
         )
 
     ok_xml, _ = check_docx_xml(path_docx, check_h2_pagebreak=not args.no_h2_pagebreak_check)
+    ok_md = True
+    if args.md.strip():
+        ok_md, _ = check_md_reconciliation(path_docx=path_docx, path_md=Path(args.md).resolve())
     if args.export_pdf_dir.strip():
         export_pdf_and_pngs(path_docx, Path(args.export_pdf_dir).resolve(), dpi=args.dpi)
-    if not (ok_xml and ok_diff):
+    if not (ok_xml and ok_diff and ok_md):
         raise SystemExit(1)
     print("🎉 All Word OOXML checks passed!")
 

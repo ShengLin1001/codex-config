@@ -13,7 +13,7 @@ description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or transl
 
 - **架构 / 重排 / 新写章节 / 图注题目**：读 [references/structure.md](references/structure.md)。整节、整稿或重构先出 outline 确认再写；单段写作先定「段功能 | 证据落点 | 段尾结论」一行后直接写。
 - **语言润色 / 中译英**：按下方准则改写，查动词强度、限定语或精准用词边界时读 [references/language.md](references/language.md)（先定意思再查表；中译英不增删科学含义与断言强度，含糊处先问不猜）。
-- **审稿返修定点改稿**：仅改审稿锚点（`R#-Q#`）与必要邻接过渡，冻结其余已定稿章节、数值口径与术语。
+- **审稿返修定点改稿**：仅改审稿锚点（`R#-Q#`）与必要邻接过渡，冻结其余已定稿章节、数值口径与术语；SI 坚持减法（能只放图+自包含图注就不写正文），从已定稿 RL 搬运到 SI/正文时逐字沿用已审定原句仅做最小语境替换（严禁另起炉灶改写或从旧 SI 草稿残留带货）。
 
 ## 核心优先准则（按优先级执行）
 
@@ -47,5 +47,5 @@ description: "ALWAYS invoke BEFORE planning, restructuring, polishing, or transl
 
 ## 交付与机检
 
-- 落盘前跑 `python scripts/check_academic_prose.py <file.md> -mode manuscript`（仅检标色加 `-scope colored`），确认 `exit 0` 及 0 结构/禁词/超长(`>48w`)/CRLF 违规；新改文献结论前实读 PDF 核验。
+- 落盘前跑 `python scripts/check_academic_prose.py <file.md> -mode manuscript`（仅检标色加 `-scope colored`），确认 `exit 0` 及 0 结构/禁词/超长(`>48w`)/CRLF 违规；新改文献结论前实读 PDF 核验，返修新增分析方法/指标（如 ICOBI）须同步核查并补引原始方法学文献。
 - **零虚构红线**：严禁编造或擅自引入输入材料未提及的基准体系、对照材料、参数或数据。

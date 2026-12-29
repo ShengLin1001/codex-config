@@ -9,7 +9,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
 
 ## 1. 文档切分（Response Letter vs Cover Letter）
 
-- **默认纯净回复 vs 格式化交付**：常规单条/点对点回复直接输出纯学术英文正文，**仅在明确要求**审阅标色或完整 Cover Letter 时才输出 `<span style="color:red">` 高亮与信件头尾（`[Date]`、稿题稿号、`Dear Editor`、`Sincerely`）。
+- **默认纯净回复 vs 格式化交付**：常规单条/点对点回复直接输出纯学术英文正文（温和单问自然应答、勿生硬强套 `Response:` 模板；局部 Cover Letter 片段不擅自补全 `[Date]/[Title]/[Manuscript ID]` 整套信头信尾），**仅在明确要求**审阅标色或完整 Cover Letter 时才输出 `<span style="color:red">` 高亮与信件头尾。
 - **Response Letter / Cover Letter 切分**：完整 RL 以 `# Point-by-point Response to the Reviewers` 接 `## Reviewer #1` 与 `you / your`、`Response:`，答完即止；完整 Cover Letter 含日期、稿题、`Dear Editor`、2 段正文、落款及 `List of Changes`（每条以具体物理改动为主语配 `has been added / replaced / specified / updated / removed`，不用 `Equation (2) has been revised` 或 `expanded discussions`，与 `Supplementary Material` 并列时大写 `revised Manuscript`）。
 
 ## 2. 核心成文硬约束
@@ -26,7 +26,7 @@ description: "ALWAYS invoke BEFORE writing, rewriting, or polishing a journal Re
    - 保留全部分组数值、范围、误差与边界；确保主谓/动宾物理对齐（不写重算薄膜、条件施加、曲线比标量）及面板编号与实际图序严格一致。
    - 只讲直接证据支持结论，不跨量级混比，不将未测条件外推为 `cannot / rule out`，不自造阈值或无用统计数。
 4. **DOI 文献规范**：
-   - 正文引用统一 `(https://doi.org/...)`（**禁裸 `Ref. [X]`**）。支持核心论点需直引原句时另起独立句 `“<i>...</i>” (https://doi.org/...)`；若按要求精简不引原句，**保留简洁物理概括与全部 DOI**；多 DOI 并列防 Word 大空隙时用短引文蓝字超链接。
+   - 正文引用统一采用**平实精炼概括 + 蓝字 DOI 超链接 `(https://doi.org/...)`**（仍必先实读 PDF 核验结论，**禁裸 `Ref. [X]`**）；非关键学术争议不堆砌文献斜体逐字原句引述，仅在确需原话佐证争议点时慎用独立句 `“<i>...</i>” (https://doi.org/...)`；多 DOI 并列防 Word 大空隙时用短引文蓝字超链接。
 5. **清晰句法、图件与收尾定位句（无机械 ≤35 词上限）**：
    - 避免多层嵌套从句、双重否定与长括号；拆句后次句用**具体物理主体**（禁裸 `This/It + verb`）；**严禁为压字数切碎清晰主动句或收口定位句**。
    - 数据走势图放句首（`As shown in Fig. R1(a–d), ...`），纯定位补充图放句末（`... are provided in Fig. R2.`）；图优于表，图面遵守 `p-plot-figure`；中长回复可精选 1 句核心论断加 `<u>...</u>`。

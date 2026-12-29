@@ -45,6 +45,13 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
 DOT_MASK = "\uE000"
+COLOR_SENTINEL = "\uE001"
+RE_H4_CAPTION = re.compile(r"^#{4,6}\s+(?=\*\*(?:<span[^>]*>)?(?:Fig\.|Figs\.|Table\s+|Scheme\s+))")
+RE_LONG_PAREN = re.compile(r"\(([^()]{20,})\)")
+RE_REPEAT_FULL_TERMS = [
+    ("high-resolution transmission electron microscopy", re.compile(r"\bhigh-resolution transmission electron microscopy\b", re.IGNORECASE)),
+    ("fast Fourier transform", re.compile(r"\bfast Fourier transform\b", re.IGNORECASE)),
+]
 
 RE_ABBR = re.compile(
     r"\b(?:Fig|Figs|Eq|Eqs|Ref|Refs|Sec|Secs|Tab|Tabs|Suppl|No|Nos|Vol|approx|ca|vs|e\.g|i\.e|Dr|Prof|Rev|Exp|Sim)\.",
@@ -324,7 +331,9 @@ def check_prose_text(
     ldense: list[str] = []
     lbanned: list[str] = []
     lbare_this: list[str] = []
+    lsoft_warn: list[str] = []
     lfig_r_nums: set[int] = set()
+    dict_full_term_hits: dict[str, list[int]] = {name: [] for name, _ in RE_REPEAT_FULL_TERMS}
 
     in_code_block = False
     in_frontmatter = False
@@ -363,6 +372,10 @@ def check_prose_text(
         if in_refs:
             continue
 
+        is_h4_caption = bool(RE_H4_CAPTION.match(s_strip))
+        if is_h4_caption:
+            s_strip = RE_H4_CAPTION.sub("", s_strip)
+
         if (
             not s_strip
             or s_strip.startswith("#")
@@ -382,45 +395,79 @@ def check_prose_text(
         if is_mostly_cjk(s_strip):
             continue
 
-        is_caption = bool(re.match(r"^\*\*(?:<span[^>]*>)?(?:Fig\.|Table\s+\d|Scheme\s+\d)", s_strip))
+        is_bold_caption = (not is_h4_caption) and bool(
+            re.match(r"^\*\*(?:<span[^>]*>)?(?:Fig\.|Table\s+\d|Scheme\s+\d)", s_strip)
+        )
 
+        # In -scope colored, preserve full sentences spanning inline $\color{...}$ / <span> boundaries
+        # instead of slicing each <span> into short fragments that falsely pass sentence-length checks.
         if scope == "colored":
-            lchunks = [
-                m.group(2).strip()
-                for m in re.finditer(r'<span style="color:([^"]+)">(.*?)</span>', s_strip)
-                if m.group(1).strip().upper() != "#2F5496" and m.group(2).strip()
-            ]
-            if not lchunks:
+            def _mark_colored_span(m_sp: re.Match) -> str:
+                if m_sp.group(1).strip().upper() == "#2F5496":
+                    return ""
+                return COLOR_SENTINEL + m_sp.group(2)
+
+            s_marked = re.sub(r'<span style="color:([^"]+)">(.*?)</span>', _mark_colored_span, s_strip)
+            s_marked = re.sub(r"\$\\(?:textcolor|color)\{[^}]+\}\{(.*?)\}\$", COLOR_SENTINEL + r"$\1$", s_marked)
+            if COLOR_SENTINEL not in s_marked:
                 continue
+            lchunks = [s_marked]
         else:
             lchunks = [s_strip]
 
         for chunk in lchunks:
-            no_quote = re.sub(r"“<i>.*?</i>”\s*\(https?://[^)]+\)", "", chunk)
+            chunk_clean = chunk.replace(COLOR_SENTINEL, "")
+            no_quote = re.sub(r"“<i>.*?</i>”\s*\(https?://[^)]+\)", "", chunk_clean)
             no_q_url = re.sub(r"https?://\S+", "", no_quote)
             no_entity = re.sub(r"&[A-Za-z0-9#]+;", "", no_q_url)
             plain_no_tags = re.sub(r"</?(?:span|u|i|b|em|strong|sup|sub|br)[^>]*>", "", no_entity)
 
-            for pat in lactive_banned:
-                for m_b in re.finditer(pat, plain_no_tags, re.IGNORECASE):
-                    lbanned.append(f"L{idx}: banned '{m_b.group(0)}' -> {plain_no_tags[:95]}")
+            if scope == "colored":
+                # Only audit banned/punct/length on full sentences that touch at least one colored span
+                masked_marked = mask_academic_text(chunk)
+                ltarget_sents = [s for s in split_sentences(masked_marked) if COLOR_SENTINEL in s]
+                # Re-derive clean sentence text for banned/punct/soft-warn checks
+                lplain_sents = [
+                    re.sub(r"</?(?:span|u|i|b|em|strong|sup|sub|br)[^>]*>", "", s.replace(COLOR_SENTINEL, ""))
+                    for s in ltarget_sents
+                ]
+            else:
+                lplain_sents = [plain_no_tags]
+                ltarget_sents = split_sentences(mask_academic_text(chunk_clean))
 
-            if RE_SI_STACKED_REF.search(plain_no_tags):
-                lbanned.append(f"L{idx}: stacked SI ref (Section SX and Fig. SY) -> {plain_no_tags[:95]}")
-            if mode == "manuscript" and RE_MS_BARE_PAREN_SECTION.search(plain_no_tags):
-                lbanned.append(f"L{idx}: bare trailing (Section SX). in manuscript -> {plain_no_tags[:95]}")
+            for seg in lplain_sents:
+                for pat in lactive_banned:
+                    for m_b in re.finditer(pat, seg, re.IGNORECASE):
+                        lbanned.append(f"L{idx}: banned '{m_b.group(0)}' -> {seg[:95]}")
 
-            if strict_punct:
-                if ";" in plain_no_tags:
-                    lbanned.append(f"L{idx}: semicolon in prose -> {plain_no_tags[:95]}")
-                if "—" in plain_no_tags:
-                    lbanned.append(f"L{idx}: em-dash in prose -> {plain_no_tags[:95]}")
+                if RE_SI_STACKED_REF.search(seg):
+                    lbanned.append(f"L{idx}: stacked SI ref (Section SX and Fig. SY) -> {seg[:95]}")
+                if mode == "manuscript" and RE_MS_BARE_PAREN_SECTION.search(seg):
+                    lbanned.append(f"L{idx}: bare trailing (Section SX). in manuscript -> {seg[:95]}")
 
-            if is_caption:
+                if strict_punct:
+                    if ";" in seg:
+                        lbanned.append(f"L{idx}: semicolon in prose -> {seg[:95]}")
+                    if "—" in seg:
+                        lbanned.append(f"L{idx}: em-dash in prose -> {seg[:95]}")
+
+                for term_name, term_re in RE_REPEAT_FULL_TERMS:
+                    if term_re.search(seg):
+                        dict_full_term_hits[term_name].append(idx)
+
+                for m_p in RE_LONG_PAREN.finditer(seg):
+                    inner_p = m_p.group(1)
+                    if re.search(r"https?://|doi\.org|\b(?:Figs?|Tables?|Sections?|Pages?|Lines?|Refs?)\b", inner_p, re.IGNORECASE):
+                        continue
+                    pw = count_words(inner_p)
+                    if pw >= 8:
+                        lsoft_warn.append(f"L{idx}: long parenthetical ({pw}w) -> ({inner_p[:70]})")
+
+            if is_bold_caption:
                 continue
 
-            masked = mask_academic_text(chunk)
-            for sent in split_sentences(masked):
+            for sent_raw in ltarget_sents:
+                sent = sent_raw.replace(COLOR_SENTINEL, "")
                 w = count_words(sent)
                 if w < 3:
                     continue
@@ -476,6 +523,12 @@ def check_prose_text(
                 f"Non-contiguous Fig. R# numbering: found {sorted(lfig_r_nums)}, missing {[f'R{n}' for n in lmissing]}"
             )
 
+    for term_name, lhit_lines in dict_full_term_hits.items():
+        if len(lhit_lines) > 1:
+            lsoft_warn.append(
+                f"Repeated full spelling of '{term_name}' ({len(lhit_lines)}x at L{', L'.join(str(x) for x in lhit_lines[:5])}); use acronym after first mention"
+            )
+
     return {
         "n_sent": n_s,
         "mean_w": mean_w,
@@ -490,6 +543,7 @@ def check_prose_text(
         "ldense": ldense,
         "lstreak": lstreak,
         "lbare_this": lbare_this,
+        "lsoft_warn": lsoft_warn,
         "lfig_r_warn": lfig_r_warn,
     }
 
@@ -586,7 +640,22 @@ def run_self_test() -> int:
         res_ok = check_prose_document(p_ok, "rl", "all", 35, 45, require_crlf=True)
         assert not res_ok["lstruct_err"] and not res_ok["lbanned"] and not res_ok["lfail_len"] and not res_ok["lfig_r_warn"], res_ok
 
-    print("✅ All 6 built-in self-test assertion groups passed.")
+    # 7. -scope colored preserves full sentences split by inline $\color{...}$ + #### Fig. S* caption audit + soft warnings
+    colored_split = (
+        '<span style="color:#D93025">The calculated stacking fault energy varies monotonically across the full uniaxial tension and compression regime as a function of</span> '
+        r'$\color{#D93025}{a_{\parallel}}$ '
+        '<span style="color:#D93025">while the interatomic layer spacing simultaneously relaxes along the out of plane direction for gold copper silver and aluminum films under every simulated strain state without any sudden discontinuity.</span>'
+    )
+    res_col = check_prose_text(colored_split, "manuscript", "colored", 35, 48)
+    assert len(res_col["lfail_len"]) == 1, res_col
+
+    h4_cap = "#### **Fig. S1.** We delve into the high-resolution transmission electron microscopy and fast Fourier transform images (which were acquired under standard laboratory conditions without applying any extra post processing filters).\nThe second high-resolution transmission electron microscopy check uses fast Fourier transform."
+    res_h4 = check_prose_text(h4_cap, "manuscript", "all", 35, 48)
+    assert any("delve" in b for b in res_h4["lbanned"]), res_h4["lbanned"]
+    assert any("long parenthetical" in w for w in res_h4["lsoft_warn"]), res_h4["lsoft_warn"]
+    assert sum("Repeated full spelling" in w for w in res_h4["lsoft_warn"]) == 2, res_h4["lsoft_warn"]
+
+    print("✅ All 7 built-in self-test assertion groups passed.")
     return 0
 
 
@@ -678,7 +747,8 @@ def main() -> int:
     print(
         f"📊 hard-checks : struct_errs={len(dict_res['lstruct_err'])} | banned/punct={len(dict_res['lbanned'])} | "
         f"dense_clause={len(dict_res['ldense'])} | low_burstiness={len(dict_res['lstreak'])} | "
-        f"bare_this={len(dict_res['lbare_this'])} | fig_r_warn={len(dict_res['lfig_r_warn'])}"
+        f"bare_this={len(dict_res['lbare_this'])} | soft_warn={len(dict_res['lsoft_warn'])} | "
+        f"fig_r_warn={len(dict_res['lfig_r_warn'])}"
     )
 
     if dict_res["lstruct_err"]:
@@ -708,6 +778,10 @@ def main() -> int:
     if dict_res["lbare_this"]:
         print("\n⚠️  BARE LEADING THIS/IT + VERB:")
         for item in dict_res["lbare_this"]:
+            print("  -", item)
+    if dict_res["lsoft_warn"]:
+        print("\n⚠️  SOFT PROSE WARNINGS (long parentheticals / repeated acronyms):")
+        for item in dict_res["lsoft_warn"]:
             print("  -", item)
     if dict_res["lfig_r_warn"]:
         print("\n⚠️  FIG. R# CONTINUITY:")

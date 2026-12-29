@@ -40,7 +40,9 @@ Functions:
 """
 
 import argparse
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -257,6 +259,53 @@ def sync_codex(path_repo_root, path_home, lskill, dry_run=False):
             warn(
                 f"检测到 {path_legacy_codex} 存在同名历史副本（不会随本脚本更新，可能遮蔽 ~/.agents/skills）："
                 + ", ".join(lshadow)
+            )
+
+    check_codex_hooks_health(path_home)
+
+
+def check_codex_hooks_health(path_home):
+    """只读巡检 ~/.codex/hooks.json 的 Orca 孤儿钩子残留与 deja 钩子 untrusted 状态。"""
+    path_hooks = path_home / ".codex" / "hooks.json"
+    if not path_hooks.is_file():
+        return
+    try:
+        dict_hooks = json.loads(path_hooks.read_text(encoding="utf-8")).get("hooks", {})
+    except Exception as exc:
+        warn(f"解析 {path_hooks} 失败：{exc}")
+        return
+
+    lorca_events = []
+    ldeja_slots = []
+    for ev_name, lmatcher_group in dict_hooks.items():
+        if not isinstance(lmatcher_group, list):
+            continue
+        snake_ev = re.sub(r"(?<!^)(?=[A-Z])", "_", ev_name).lower()
+        for idx_g, dict_g in enumerate(lmatcher_group):
+            lhook_item = dict_g.get("hooks", []) if isinstance(dict_g, dict) else []
+            for idx_h, dict_h in enumerate(lhook_item):
+                cmd_s = str(dict_h.get("command", "")) if isinstance(dict_h, dict) else ""
+                low = cmd_s.lower()
+                if "codex-hook.cmd" in low or ".orca/agent-hooks" in low or ".orca\\agent-hooks" in low:
+                    lorca_events.append(f"{ev_name}[{idx_g}]")
+                if "deja" in low:
+                    ldeja_slots.append(f"{snake_ev}:{idx_g}:{idx_h}")
+
+    if lorca_events:
+        warn(
+            f"检测到 {path_hooks} 存在 {len(lorca_events)} 条 Orca 残留 codex-hook.cmd"
+            f"（{', '.join(lorca_events[:5])}{'…' if len(lorca_events) > 5 else ''}），请清理并确认已关闭 Orca agentStatusHooksEnabled"
+        )
+
+    if ldeja_slots:
+        path_cfg = path_home / ".codex" / "config.toml"
+        cfg_txt = path_cfg.read_text(encoding="utf-8", errors="ignore") if path_cfg.is_file() else ""
+        luntrusted = [slot for slot in ldeja_slots if f"hooks.json:{slot}" not in cfg_txt]
+        if luntrusted:
+            warn(
+                f"检测到 {path_hooks} 中 {len(luntrusted)}/{len(ldeja_slots)} 条 deja 钩子在 config.toml 未信任（untrusted）："
+                + ", ".join(luntrusted)
+                + "；请打开 Codex 运行 /hooks 批准生效"
             )
 
 

@@ -46,6 +46,7 @@ NS_PPT = {
 }
 RE_SCALE_TEXT = re.compile(r"^\s*\d+(?:\.\d+)?\s*(?:nm|μm|um|pm|Å|A|nm[\u207b\-]?1)\s*$", re.IGNORECASE)
 RE_PANEL_LETTER = re.compile(r"^\(?[a-zA-Z]\)?$")
+RE_LEGEND_FIG_PAREN = re.compile(r"\(\s*Figs?\.\s*\d", re.IGNORECASE)
 SET_ALLOWED_BOLD_TAGS = {"exp.", "sim.", "exp", "sim", "fft", "saed"}
 
 
@@ -164,6 +165,9 @@ def check_pptx_quality(path_pptx: Path, max_scalebar_offset_in: float = 0.02) ->
 
                 if not full_txt:
                     continue
+
+                if RE_LEGEND_FIG_PAREN.search(full_txt):
+                    lwarn.append(f"{slide_name}: redundant '(Fig. X)' reference in figure/legend text -> {full_txt!r}")
 
                 # Collect scale-bar label candidates
                 if box is not None and RE_SCALE_TEXT.match(full_txt):
@@ -286,15 +290,16 @@ def run_self_test() -> int:
         bad_slide = f"""<?xml version="1.0" encoding="UTF-8"?>
         <p:sld {ns_decl}><p:cSld><p:spTree>
           <p:sp><p:spPr><a:xfrm><a:off x="914400" y="91440"/><a:ext cx="1828800" cy="300000"/></a:xfrm></p:spPr>
-            <p:txBody><a:p><a:r><a:rPr b="1"><a:latin typeface="Lucida Sans Unicode"/></a:rPr><a:t>FCC Au</a:t></a:r></a:p></p:txBody></p:sp>
+            <p:txBody><a:p><a:r><a:rPr b="1"><a:latin typeface="Lucida Sans Unicode"/></a:rPr><a:t>FCC Au (Fig. 6)</a:t></a:r></a:p></p:txBody></p:sp>
           <p:sp><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="914400" cy="45720"/></a:xfrm></p:spPr></p:sp>
           <p:sp><p:spPr><a:xfrm><a:off x="1000000" y="700000"/><a:ext cx="914400" cy="180000"/></a:xfrm></p:spPr>
             <p:txBody><a:p><a:r><a:rPr><a:latin typeface="Arial"/></a:rPr><a:t>2 nm</a:t></a:r></a:p></p:txBody></p:sp>
         </p:spTree></p:cSld></p:sld>"""
         p_bad_pptx = path_tmp / "bad.pptx"
         _build_mock_pptx(p_bad_pptx, bad_slide)
-        lerr_pb, _, _ = check_pptx_quality(p_bad_pptx)
+        lerr_pb, lwarn_pb, _ = check_pptx_quality(p_bad_pptx)
         assert len(lerr_pb) == 3, lerr_pb  # Lucida + bold title + offset scalebar
+        assert len(lwarn_pb) == 1 and "Fig. 6" in lwarn_pb[0], lwarn_pb
 
         # 3. Polarity check (bright spots on dark bg vs dark spots on bright bg)
         im_pos = Image.new("L", (40, 40), 30)

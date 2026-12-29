@@ -28,6 +28,7 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 |---|---|---|---|
 | **Response Letter** | **`24.0 pt`** | 蓝字正文引文 + 红字下划线收尾句 | 除首个外每个 `Reviewer #N` 前分页；同一审稿人下除第 1 条外每个 `Question` 前自动段前分页（`page_break_before`），使每条问题从页顶起 |
 | **Manuscript（审改稿）** | **`21.0 pt`**（接近单倍，且安全包住 `b_{30°}/b_{90°}` 等行内 OLE 不裁切；首页纯文本 Abstract/Keywords 可用 `16.5 pt` 防 Keywords 掉第 2 页） | 黑字 + **黄底高亮**（`<w:highlight w:val="yellow"/>`；注：VisualTeX 转 MathType OLE 会重建 `<w:r><w:object>` 并剥离 OMML 内 `<w:highlight>`，正文保持黄底、OLE 为白底 WMF 不影响审读） | `1. Introduction`、`Table`、`Figures` 与每张独立图、`References` 前强制分页 |
+| **Cover Letter（返修信）** | **`24.0 pt`**（页眉校徽横标段必设单倍行距防裁切；右上发件块 `10.5 pt / 17.5 pt`） | 纯黑净稿（无审阅标色） | 第 1 页完整落信件正文与落款；第 2 页起 `Heading 1` `List of Changes` 强制分页，逐条 `Heading 2` 改动项**不**逐条分页（`keep_together=True` 防单条跨页断行；脚本 `scripts/md2word_coverletter.py`） |
 
   - 导出正文审改稿后，必须以 `check_word_rl.py` 实测 `ole_exact_clip == 0` 并抽检 PDF 页面，确认 `b_{30°}`/`b_{90°}` 与带上划线公式无顶部/底部裁切（绝不盲目套用 `16.3 pt` 压裁公式）。
 
@@ -57,7 +58,7 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
     - 仅运行数学指标/坐标轴用*斜体*（如 $d_i^{\min}$ 中的 $i$、$\varepsilon_{xx}/\varepsilon_{yy}/\varepsilon_{xy}$ 中的 $x, y$）。
     - **禁止把图注外层加粗 `<w:b/>` 注入 OMML `<w:rPr>`，且必须给纯数字 `<m:r>` 显式加 `<m:sty m:val="p"/>`**：否则 VisualTeX 转 MathType MTEF 时会把加粗图注中的 `b_{30°}`/`b_{90°}` 数字误转为斜体。
   - **Pandoc + VisualTeX MathType OLE（`Equation.DSMT4`）七项必做兼容规则**：
-    1. **修补 Pandoc schema 违规**：删除与 `<m:nor/>` 共存的 `<m:sty>`（否则 `officecli validate` 报错）。
+    1. **修补 Pandoc schema 违规**：删除与 `<m:nor/>` 共存的 `<m:sty>`，并修复 Pandoc 矩阵 `<m:mcPr>`（`CT_MCPr`）子元素顺序确保 `<m:count>` 在 `<m:mcJc>` 之前（否则 `officecli validate` 报错）。
     2. **保留 `U+203E` 上划线**：`<m:accPr><m:chr m:val="‾"/>` 必须保持 `U+203E`（或 `U+00AF`），**绝不**改为 `U+0304`；VisualTeX `MathTypeMtefTemplates.cs` 仅把 `U+203E/U+00AF` 映射为 MathType 原生 `TemplateOverbar`，`U+0304` 会变黑菱形问号。
     3. **垂直号 `U+27C2` → `U+22A5`**：Pandoc 对 `\perp` 输出 `U+27C2`（`⟂`），MathType 8-bit `Symbol` 字体只认 `U+22A5`（`⊥`），必须替换。
     4. **公式末尾 `\text{ \AA}` 剥离到正文 TNR**：MathType 8-bit 文本编码无法直接映射公式内的 `Å`（`U+00C5`）会变 `?`，自动剥离为公式后紧跟的 TNR `" Å"`。
@@ -76,7 +77,8 @@ description: "ALWAYS invoke BEFORE converting a Markdown Response Letter, rebutt
 - **默认控体积重采样（成品 ≤5 MB，常规 ~3 MB）**：按插图在 Word 中的实际印刷宽度 × **`300 dpi`** 做 Lanczos 重采样，默认以 **4:4:4 JPEG（`subsampling=0`, `quality=85`, `optimize=True`）**嵌入（防 4:2:0 色度下采样糊掉细彩线与坐标轴；不改动原图 PNG）。需无损归档时传 `-img_codec png`（或 `-img_dpi 0` 保留原分辨率）。
 - **已转 MathType OLE 终稿的补压与双视图审阅合稿（单一只读导师基线 + 零损保留 OLE 与批注）**：
   - 严禁对已含 MathType 7 OLE / 导师修订 / 批注的 `.docx` 重导全稿后再用 Word「比较文档」合稿（VisualTeX 重建 OLE 二进制会导致全部公式被标成删改）。
-  - **两项硬红线**：① Word 修订元数据 `w:author` 默认必须为真实作者名 **`Jun Pei`**（严禁写 `AI-Rev`、`ai_dev`、`Claude` 等 AI 名义）；② **严禁删除导师/合作者原稿批注**（`comments.xml` 与 `<w:commentReference>` 只增不减，脚本内置强守恒校验）。
+  - **三项硬红线与防漏批注流程**：① Word 修订元数据 `w:author` 默认必须为真实作者名 **`Jun Pei`**（严禁写 `AI-Rev`、`ai_dev`、`Claude` 等 AI 名义）；② **区分本轮 vs 历史轮次批注**：本轮导师/合作者原稿批注严禁删除（`comments.xml` 与 `<w:commentReference>` 只增不减，脚本内置守恒校验），更早历史轮次已闭环的陈旧批注可经确认按需清理；③ **严禁硬编码历史记忆字符串**：修订脚本必须以当前磁盘权威 `.md` 为真源并跑 `check_word_rl.py -md <file.md>` 段落纯文本对账，改 `.md` 前先核查最新 `*_tracked.docx` 是否有导师新批注，遇 `~$*.docx` 锁文件先请用户保存关闭 Word。
+  - **SI 分区混合公式与零损嵌回**：含宽表或超宽公式节的 SI 保留原生 OMML（防 MathType OLE 撑爆表列），仅将常规公式节拆分送 VisualTeX 转 OLE 后 1:1 嵌回洁净底稿（避免中文 Word 全文重存时重命名样式 ID、剥离图注加粗或污染空格高亮）；修订合稿遇块级改写走「白底删旧 + 插新」并清理整句残余黄底与 `<w:del>` 内高亮。
   - **三步双视图工作流（区分日常自审与发导师返稿，避免多层废稿删除线堆积）**：
     1. **收稿审计与锁定只读导师基线**：收到导师/合作者返稿后，先用 `scripts/audit_word_diff.py -input <返稿.docx> -baseline <发出稿.docx>` 捕获**未开审阅的静默改动**、全量修订与批注、断色 `HYPERLINK` 域及残留占位符，同步回权威 `.md`；再用 `scripts/apply_word_track_changes.py -mode make_baseline -accept_authors "<导师名>"` 接受导师修订并**完整保留其全部批注**，锁存只读基线 `*_baseline_after_advisor.docx`。
     2. **视图 A — 日常自审版（`-mode self_review`，增量视图）**：以**上轮 PJ 已拍板（可随时在 Word 中点接受满意改动）的 `.docx`** 为输入，经 `scripts/diff_md_to_word_edits.py` 对齐生成 `edits.json`（复核 `_manual_review` 后）注入修订：`w:author="Jun Pei"` + 临时紫字 `#7030A0` 标明本轮新增，每轮只看少量净增量。
@@ -105,12 +107,16 @@ python <本 skill 目录>/scripts/md2word_manuscript.py \
   -highlight_mode yellow -line_spacing_pt 21.0 \
   -img_dpi 300 -img_codec jpeg -img_quality 85
 
-# 2. OOXML 自动硬校验（含固定行距样式、插图防裁切、H1/H2/H3、超链接解析、0 <w:position>、0 无效 OMML）
-python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Letter.docx
+# 1c. 返修信（Cover Letter）：校徽页眉单倍防裁 + 第 2 页起 List of Changes
+python <本 skill 目录>/scripts/md2word_coverletter.py \
+  -input path/to/Cover_Letter.md \
+  -output path/to/Cover_Letter.docx \
+  -template_docx path/to/initial_cover_letter.docx
 
-# 3. （Windows 可选）经 VisualTeX Word 加载项一键将全部 OMML 转为原生 MathType 7 OLE（Equation.DSMT4）
-#    先保留一份 OMML 备份，再运行 scripts/open_word_visualtex.ps1 拉起 VisualTeX 与 Word 并批转，
-#    或手点顶部 VisualTeX -> 格式转换 -> 全文 Word 公式转为 MathType OLE：
+# 2. OOXML 自动硬校验（含固定行距样式、插图防裁切、H1/H2/H3、超链接解析、0 幽灵域/双空格/rPrChange、可选 -md 权威源对账）
+python <本 skill 目录>/scripts/check_word_rl.py -input path/to/Response_Letter.docx -md path/to/Response_Letter.md
+
+# 3. （Windows 发导师审阅含公式 Word 默认约定）OMML 硬校验通过后直接留备份并拉起 VisualTeX 批转，请用户点「是」确认（不再停在 OMML 多问一轮）：
 powershell -NoProfile -File <本 skill 目录>/scripts/open_word_visualtex.ps1 -DocxPath path/to/Response_Letter.docx -Convert
 
 # 4. （VisualTeX 转换后）对比 OMML 备份校验四维度格式并自动补回误剥离的 Heading 3 图注加粗 + 导出 PDF 渲染目检
@@ -140,7 +146,7 @@ python <本 skill 目录>/scripts/apply_word_track_changes.py \
 
 ## 交付前自检
 
-- [ ] `check_word_rl.py` 17 项全通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`inline_stacked_frac = 0`、`display_eq_exact_clip = 0`、`ole_exact_clip = 0`、`soft_br_in_justify = 0`、`styles_exact_ok = True`、`images_exact_clip = 0`、`missing_keep_next = 0`、`H1/H2/H3` 完整、`h2_missing_pagebreak = 0`、`bad_hyperlinks = 0`、`bad_hyperlink_styles = 0`（全部 `<w:hyperlink>` 与 `HYPERLINK` 域均为 `#0070C0` 蓝字 + 单下划线）。
+- [ ] `check_word_rl.py` 全项通过：`w:position = 0`、`unicode_subsup = 0`、`latex_remnants = 0`、`bad_omml_nor_sty = 0`、`inline_stacked_frac = 0`、`display_eq_exact_clip = 0`、`ole_exact_clip = 0`、`soft_br_in_justify = 0`、`styles_exact_ok = True`、`images_exact_clip = 0`、`missing_keep_next = 0`、`H1/H2/H3` 完整、`h2_missing_pagebreak = 0`、`bad_hyperlinks = 0`、`bad_hyperlink_styles = 0`、`ghost_hyperlink_fields = 0`、`accept_all_double_spaces = 0`、`del_highlight = 0`、`rpr_change = 0`、`red_whitespace_paras = 0`（传 `-md` 时与权威 `.md` 段落纯文本 0 偏差）。
 - [ ] （本机装有 `officecli` 时）`officecli validate <file.docx>` 报 0 errors；审阅合稿确认 `w:author` 均为真实作者（如 `Jun Pei`，无 `AI-Rev`）、导师原始批注 0 丢失、发导师版 0 残留临时紫字 `#7030A0`。
 - [ ] 成品 `.docx` 体积达标（常规审阅/送审 ≤5 MB，约 3 MB；无损归档按需切 `-img_codec png`），目检高密度多面板图与电镜/FFT 小字清晰无锯齿。
 - [ ] 如已用 VisualTeX 转 MathType OLE：全篇 PDF 文本扫描 0 异常 `?`/黑菱形，核对含公式的 `Heading 3` 图注未被 VisualTeX 误剥离加粗（若被剥离，对照 OMML 备份按 `<w:b/>` 在 `<w:bCs/>` 前的 XSD 顺序原位补回），目检确认无斜体数字（如 `b_{30°}`/`b_{90°}`）、无行距忽宽忽窄、无分式/上划线裁切。
