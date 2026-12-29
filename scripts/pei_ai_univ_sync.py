@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""统一同步 codex-config 到本机或三端（win / zcm6 / macmini）的 Python 编排脚本。
+"""统一同步 codex-config 到本机或双端（默认 win / macmini；zcm6 停维按需 -hosts zcm6）的 Python 编排脚本。
 
 单机模式（-local）：
   按当前宿主机实际存在的客户端幂等同步：
@@ -9,9 +9,9 @@
             调用 claude/hooks/install_hook.py + claude/hooks/test_require_skill.py，
             并同步 claude/agents/*.md 到 ~/.claude/agents/
 
-多端模式（默认 -hosts win zcm6 macmini）：
+多端模式（默认 -hosts win macmini，保留 -hosts zcm6 按需手动同步）：
   先校验本机 tracked 工作树干净且已推送 origin/main，再依次在本机与远端主机经非交互 SSH
-  执行 git pull --ff-only origin main 与各自的 -local 同步，最后输出三端汇总。
+  执行 git pull --ff-only origin main 与各自的 -local 同步，最后输出多端汇总。
 
 Functions:
     fail / warn               -- 统一错误出口与告警
@@ -56,7 +56,8 @@ if hasattr(sys.stdout, "reconfigure"):
 LSKIP_PART = ["__pycache__", ".git"]
 LALL_TARGET = ["agy", "codex", "claude"]
 
-# 主机清单集中维护，后续新增机器只需在此补一条记录。
+# 主机清单集中维护，后续新增机器只需在此补一条记录；默认仅同步活跃双端（zcm6 按需 -hosts zcm6）
+LDEFAULT_HOST = ["win", "macmini"]
 DICT_HOST = {
     "win": {
         "repo": None,
@@ -681,12 +682,12 @@ def run_remote_host(host, dict_cfg, path_repo_root, ltarget, skip_git=False, ski
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(description="统一同步 codex-config（单机 -local 或一键三端编排）")
+    parser = argparse.ArgumentParser(description="统一同步 codex-config（单机 -local 或默认双端 win/macmini 编排）")
     parser.add_argument(
         "-hosts",
         nargs="+",
-        default=list(DICT_HOST.keys()),
-        help="多端模式下要同步的主机（默认全部：win zcm6 macmini）",
+        default=list(LDEFAULT_HOST),
+        help="多端模式下要同步的主机（默认：win macmini；可选追加 zcm6）",
     )
     parser.add_argument(
         "-targets",
