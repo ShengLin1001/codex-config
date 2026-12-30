@@ -21,6 +21,7 @@ description: "ALWAYS invoke BEFORE connecting to or operating remote servers/clu
 
 - **非交互 SSH 环境**：`ssh <host> '<cmd>'` 不加载交互式登录配置（`~/.bashrc` / `~/.bash_soft_env`）；需要模块、venv、代理或新版工具时须在命令内显式 `source` 或写全路径。Windows 调 `ssh.exe` 加 `-o BatchMode=yes -o LogLevel=ERROR`。
 - **审批与数据保护**：大批量作业、冒烟测试或新集群上机前，先给出目录、核时/卡时与费用估算，经 PJ 批准后再提交；新算例建独立目录，不覆盖或批量删除已有计算数据。
+- **提交前参数对齐与并行资源核查**：准备任何 VASP / LAMMPS 算例或报批单前，须主动核对两类清单并在报批单显式列出：① **物理参数对齐**——逐项对照项目既有模板与前序同类计算（VASP 的 `INCAR`/`KPOINTS`/`POTCAR`，LAMMPS 的 `in.*`/势文件/步长/边界与系综），写明完全一致项与有意改动项及理由；② **并行资源合理性**——对照历史实测基准核查 VASP 节点/核数与 `KPAR`/`NCORE`（防误留 `NPAR`、`LELF=T` 禁 `KPAR>1`、长胞 `>30 Å` 告警/`>40 Å` 强加 `AMIN=0.01`），以及 LAMMPS 单算例核数（防小体系多 rank 通信拖垮或域分解崩溃）、`processors` 网格与**含真空层/裂纹/自由面等非均匀体系并行时是否需要 `balance` / `fix balance` 负载均衡**。凡目标尺度或并行配比**查无历史实测基准**，只许在报批单标红并提议先跑小规模测试，**严禁未经 PJ 同意擅自提交任何测试作业**。
 - **统一提交引擎（`pei_slurm_univ_submit.py`）**：
   - 首选 `pei_slurm_univ_submit.py`（`-list_presets` / `-show_preset <name>` 看预设；默认只生成脚本，加 `-if_sbatch` 才提交；自带在队闸门、去重 `--comment` 标签与失败重试；工作流只建目录，提交另走它）。
   - **接入新集群**：优先在 `pei_slurm_univ_submit.py` 中扩充 `MODULE_BLOCKS` 与 `PRESETS`（复用同一提交引擎），而不是各处手写一次性提交脚本。
@@ -52,9 +53,9 @@ description: "ALWAYS invoke BEFORE connecting to or operating remote servers/clu
 
 ## VASP 通用避坑
 
-- 晶格 >40–50 Å 加 `AMIN = 0.01`（`pei_vasp_univ_monitor_error` 命中 `sloshing` 取消属预期）；多段续算写 `[ -s CONTCAR ] && cp CONTCAR POSCAR`；改 `POSCAR` 强制重跑须逐个删 `OUTCAR` 和 `CONTCAR`；0 字节 `CHGCAR` 在 `ICHARG=1` 下自动回退无需删。
+- 全三边检查晶格 `>30 Å` 告警、`>40 Å` 强制加 `AMIN = 0.01`（`pei_vasp_univ_monitor_error` 命中 `sloshing` 取消属预期）；多段续算写 `[ -s CONTCAR ] && cp CONTCAR POSCAR`；改 `POSCAR` 强制重跑须逐个删 `OUTCAR` 和 `CONTCAR`；0 字节 `CHGCAR` 在 `ICHARG=1` 下自动回退无需删。
 - `IBRION=2` 报 `ZBRENT` 退出码仍为 0，判收敛须查 `OUTCAR` 的 `reached required accuracy`；卡住可改 `IBRION=1`。
 - 拟合二阶导（模量/Cij/HOEC）应变扫描用 `Gamma` 奇数网格，不用 `Auto <N>`；判平衡看 E(V) 极小值不看 Pulay 应力；`yin_vasp_plot_all` 汇总树软链只放底层 VASP 文件。
 - `mymetal/post/hoec_energy.py`：≥3 阶只用良态最小典型模式子集恰好求解，其余模式作独立交叉检验。
-- 大批次新体系重算前，先复查历史并行测试或以 1 个代表构型跑小规模并行提速测试，经 PJ 确认参数组合后再提交正式批次；开启 `LELF = .TRUE.`（如 `544-yin` `elf.F`）时**严禁 `KPAR > 1`**（会直接报错）。
+- 开启 `LELF = .TRUE.`（如 `544-yin` `elf.F`）时**严禁 `KPAR > 1`**（会直接报错）。
 - **CI-NEB 预优化与优化器选型**：大体系 DFT CI-NEB 前优先用廉价势（EAM/MLIP）跑 plain-NEB（禁开 climbing，防便宜势拉崩协同路径），再逐像静态预算初始 `CHGCAR`（留备份防覆盖）后紧凑排版跑正式 CI-NEB；平坦/多峰或粗糙初态路径**严禁裸用 `IOPT=1`（LBFGS）默认 `LAUTOSCALE=T`**（遇负/近零曲率易周期性吹爆 `invcurv` 致锯齿空耗），默认改用 **`IOPT=7`（FIRE）**（或 `IOPT=3`），仅单峰凸势垒精修可用 `IOPT=1` 且显式加 `LAUTOSCALE=F, INVCURV=0.01, MAXMOVE=0.1`。
