@@ -246,6 +246,7 @@ batch JSON，用 `officecli batch deck.pptx --input fill.json --json` 执行。�
 - **不换行空格只连「数字 + 短单位」**（如 `22.5 meV`）：把 `22.5 meV/atom` 整段连成不可断，
   窄栏会在单词中间硬折，比折在数字后面更难看。
 - **OMML 公式超框宽会在等号处折行**：16 pt 时一行公式宽约 5.8 in 是上限，超了就拆行。
+- **`equation` 公式禁用 `\bar{...}`**：OfficeCLI 转写 `\bar{...}` 时会被 PowerPoint 误渲为时间导数点（如 $\dot{K},\dot{\sigma}$）；均值或归一化参考量改用明确下标（如 `K_{J,\mathrm{ref}}`），并在 COM PNG 目检中逐公式核验。
 - **`--find` 不限定页时会替换全 deck**。克隆页上的样板文字完全相同，路径要写到
   `'/slide[N]'`，不要写 `/`。
 - **页码是 `slidenum` 域加上 `" / 46"` 这个文本 run**。页号会自动跟随，总页数变了只需改后半段：
